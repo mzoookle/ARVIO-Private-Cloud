@@ -187,15 +187,20 @@ web/.data/
 
 # ARVIO release signing
 release-attestation.key
+release-attestation.pub
 *.jks
 *.keystore
 release-upload.json
 __pycache__/
-private-cloud-release/releases/*
-!private-cloud-release/releases/updates/
-private-cloud-release/releases/updates/*
-!private-cloud-release/releases/updates/README.md
+private-cloud-updates/releases/*
+!private-cloud-updates/releases/updates
+!private-cloud-updates/releases/README.md
+private-cloud-updates/releases/updates/*
+!private-cloud-updates/releases/updates/README.md
 
 # Android signing secrets
 secrets.properties
 keystore.properties
+
+# Local environment variables file
+.env

@@ -181,7 +181,8 @@ fun SettingsToggleRow(
     isEnabled: Boolean,
     isFocused: Boolean,
     onToggle: (Boolean) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    interactive: Boolean = true
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val foreground = TextPrimary
@@ -190,9 +191,11 @@ fun SettingsToggleRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .alpha(if (interactive) 1f else 0.55f)
             .graphicsLayer()
             .toggleable(
                 value = isEnabled,
+                enabled = interactive,
                 role = Role.Switch,
                 interactionSource = interactionSource,
                 indication = null,

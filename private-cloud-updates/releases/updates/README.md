@@ -1,0 +1,1 @@
+This is where admin hosted apks and latest.json end up

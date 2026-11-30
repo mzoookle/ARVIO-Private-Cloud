@@ -1,0 +1,60 @@
+#!/bin/bash
+#
+# Build a signed APK and pull required information from python scripts for ARVIO Private New version
+# This assumes a sideload release apk output from gradle in the standard location
+#
+
+# Load Environment variables mainly for host_name to keep it in one place
+if [ -f ".env" ]; then
+    source .env
+fi
+
+OUTPUT_DIR=./private-cloud-updates/releases
+
+read -p "Directly push the release; is it hosted here? (Y/N) " -i "N" -e LOCAL_HOSTING
+while true; do
+    read -p "What directory to put files for upload? (Absolute) " -i "$PWD/private-cloud-updates/releases" -e OUTPUT_DIR
+    if [[ -d "$OUTPUT_DIR" ]]; then
+        break
+    else
+        echo "Error: '$OUTPUT_DIR' is not an existing directory. Please try again."
+    fi
+done
+
+# Get the latest version JSON from api site
+[ $LOCAL_HOSTING == "Y" ] && LATEST_JSON=$(cat $OUTPUT_DIR/updates/latest.json) || LATEST_JSON=$(curl -s $PROTOCOL://$HOST_NAME/updates/latest.json)
+PREVIOUS_VER=$(echo "$LATEST_JSON" | jq -r '.versionName')
+VERSION_CODE=$(echo "$LATEST_JSON" | jq -r '.versionCode')
+
+read -p "New ARVIO Version: " -i "$PREVIOUS_VER" -e ARVIO_VER
+read -p "New Version Code: " -i "$VERSION_CODE" -e VERSION_CODE
+read -p "Notes on release: " -e NOTES
+
+
+echo "Generating apk..."
+./gradlew :app:assembleSideloadRelease \
+        -PprivateVersionCode=${VERSION_CODE} \
+        -PprivateVersionName=${ARVIO_VER}
+
+if [ $LOCAL_HOSTING == "Y" ]; then
+        echo "Publishing release locally to private-cloud-updates/releases..."
+        python3 ./private-cloud-updates/publish_release.py \
+              --apk app/build/outputs/apk/sideload/release/app-sideload-release.apk \
+              --web-root private-cloud-updates/releases/ \
+              --notes "$NOTES" \
+              --base-url $PROTOCOL://$HOST_NAME
+        echo "Done!"
+else
+        echo "Generating the signed JSON release for web upload..."
+        python3 ./private-cloud-updates/prepare_admin_upload.py \
+                --apk app/build/outputs/apk/sideload/release/app-sideload-release.apk \
+                --attestation-key ./release-attestation.key \
+                --notes "$NOTES" \
+                --out "$OUTPUT_DIR/$ARVIO_VER-release-upload.json"
+
+        cp app/build/outputs/apk/sideload/release/app-sideload-release.apk "$OUTPUT_DIR/ARVIO $ARVIO_VER.apk"
+        echo "*"
+        echo "Done!" 
+        echo "You can upload the signed APK and "$ARIVO_VER release-upload.json" through the admin portal at $PROTOCOL://$HOST_NAME/portal/admin."
+fi 
+exit 0

@@ -1,0 +1,161 @@
+services:
+  db:
+    container_name: db
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: arvio_cloud
+      POSTGRES_USER: arvio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a strong POSTGRES_PASSWORD in your environment}
+    volumes:
+      - arvio-cloud-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U arvio -d arvio_cloud"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  arvio-cloud:
+    container_name: arivo-cloud
+    image: localhost/arvio-cloud
+    restart: unless-stopped
+    build:
+      context: ./netlify-auth-site
+      dockerfile: private-cloud/Dockerfile
+    environment:
+      SITE_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
+      ARVIO_WEB_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME}
+      ARVIO_AUTH_PORTAL_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME}/portal
+      ARVIO_PRIVATE_CLOUD: "true"
+      ARVIO_DATABASE_URL: ${ARVIO_DATABASE_URL:?Set ARVIO_DATABASE_URL in .env}
+      DATABASE_URL: ${ARVIO_DATABASE_URL:?Set ARVIO_DATABASE_URL in .env}
+      ARVIO_AUTH_SECRET: ${ARVIO_AUTH_SECRET:?Set ARVIO_AUTH_SECRET in .env}
+      ARVIO_BLOB_ENCRYPTION_KEY: ${ARVIO_BLOB_ENCRYPTION_KEY:?Set ARVIO_BLOB_ENCRYPTION_KEY in .env}
+      ARVIO_CREDENTIAL_ENCRYPTION_KEY: ${ARVIO_CREDENTIAL_ENCRYPTION_KEY:?Set ARVIO_CREDENTIAL_ENCRYPTION_KEY in .env}
+      APP_ANON_KEY: ${APP_ANON_KEY:?Set APP_ANON_KEY in .env}
+      ARVIO_ALLOW_SIGNUP: ${ARVIO_ALLOW_SIGNUP:-false}
+      ARVIO_ADMIN_EMAILS: ${ARVIO_ADMIN_EMAILS:-}
+      ARVIO_OIDC_ENABLED: ${ARVIO_OIDC_ENABLED:-false}
+      ARVIO_OIDC_ISSUER: ${ARVIO_OIDC_ISSUER:-}
+      ARVIO_OIDC_CLIENT_ID: ${ARVIO_OIDC_CLIENT_ID:-}
+      ARVIO_OIDC_CLIENT_SECRET: ${ARVIO_OIDC_CLIENT_SECRET:-}
+      ARVIO_OIDC_REDIRECT_URI: ${PROTOCOL:-https}://${HOST_NAME}/portal/oidc/callback
+      ARVIO_OIDC_SCOPES: ${ARVIO_OIDC_SCOPES:-openid email profile groups}
+      ARVIO_OIDC_ADMIN_GROUP: ${ARVIO_OIDC_ADMIN_GROUP:-/arvio}
+      ARVIO_TRUSTED_PROXY_CIDRS: ${ARVIO_TRUSTED_PROXY_CIDRS:-}
+      RESEND_API_KEY: ${RESEND_API_KEY:-}
+      ARVIO_RELEASE_SIGNING_CERT_SHA256: ${ARVIO_RELEASE_SIGNING_CERT_SHA256:-}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
+      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
+      SIMKL_V2_CLIENT_ID: ${SIMKL_V2_CLIENT_ID:-}
+      SIMKL_CLIENT_ID: ${SIMKL_CLIENT_ID:-}
+      SIMKL_CLIENT_SECRET: ${SIMKL_CLIENT_SECRET:-}
+      WETRAKR_CLIENT_ID: ${WETRAKR_CLIENT_ID:-}
+      MDBLIST_CLIENT_ID: ${MDBLIST_CLIENT_ID:-}
+      TV_AUTH_VERIFY_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
+      DISCORD_AUTH_VERIFY_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
+      ARVIO_PRIVATE_CLOUD_INTERNAL_URL: http://127.0.0.1:3000
+      ARVIO_RELEASE_ROOT: /srv/releases
+      ARVIO_RELEASE_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/updates
+      ARVIO_RELEASE_ATTESTATION_PUBLIC_KEY_PATH: /run/secrets/release-attestation.pub
+      ARVIO_DB_POOL_MAX: ${ARVIO_DB_POOL_MAX:-6}
+      DB_POOL_MAX: ${ARVIO_DB_POOL_MAX:-6}
+      ARVIO_MAX_BODY_BYTES: ${ARVIO_MAX_BODY_BYTES:-5242880}
+      AUTH_EMAIL_FROM: "${AUTH_EMAIL_FROM:-ARVIO Private Cloud <noreply@example.net>}"
+    # Both services MUST mount this same host release directory.
+    volumes:
+      - ${ARVIO_RELEASES_DIR:-./private-cloud-updates/releases}:/srv/releases
+      - ${ARVIO_RELEASE_ATTESTATION_PUB_FILE:-./release-attestation.pub}:/run/secrets/release-attestation.pub:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  arvio-portal:
+    container_name: arvio-portal
+    image: localhost/arvio-portal
+    restart: unless-stopped
+    build:
+      context: ./netlify-auth-site
+      dockerfile: Dockerfile
+    environment:
+      ARVIO_WEB_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME}
+      ARVIO_AUTH_PORTAL_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME}/portal
+      APP_ANON_KEY: ${APP_ANON_KEY:?Set APP_ANON_KEY in .env}
+      ARVIO_OIDC_ENABLED: ${ARVIO_OIDC_ENABLED:-false}
+    depends_on:
+      arvio-cloud:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  arvio-update-srv:
+    container_name: arvio-update-srv
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    expose:
+      - "80"
+    volumes:
+      - ${ARVIO_RELEASES_DIR:-./private-cloud-updates/releases}:/srv/releases:ro
+      - ./private-cloud-updates/nginx.conf:/etc/nginx/nginx.conf:ro
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  arvio-web:
+    container_name: arvio-web
+    image: localhost/arvio-web
+    build:
+      context: ./web
+      dockerfile: private-cloud.Dockerfile
+      args:
+        ARVIO_PUBLIC_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME:?Set HOST_NAME}
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    environment:
+      NODE_ENV: production
+      NEXT_PUBLIC_SELF_HOSTED: "true"
+      NEXT_PUBLIC_PAYWALL_ENABLED: "false"
+      NEXT_TELEMETRY_DISABLED: "1"
+      NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
+      NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL: ${PROTOCOL:-https}://${HOST_NAME}/api/cloud
+      ARVIO_PRIVATE_CLOUD_ENABLED: "true"
+      ARVIO_PRIVATE_CLOUD_URL: http://arvio-cloud:3000
+      APP_ANON_KEY: ${APP_ANON_KEY:?Set APP_ANON_KEY}
+      TMDB_API_KEY: ${TMDB_API_KEY:?Set TMDB_API_KEY}
+      SIMKL_V2_CLIENT_ID: ${SIMKL_V2_CLIENT_ID:-}
+      WETRAKR_CLIENT_ID: ${WETRAKR_CLIENT_ID:-}
+      TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
+      TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
+      MDBLIST_CLIENT_ID: ${MDBLIST_CLIENT_ID:-}
+      SIMKL_SESSION_DIR: /app/.data/simkl-sessions
+      WETRAKR_SESSION_DIR: /app/.data/wetrakr-sessions
+      # Enable only if ARVIO must reach private LAN media sources.
+      ALLOW_PRIVATE_PROXY: ${ALLOW_PRIVATE_PROXY:-false}
+    volumes:
+      - arvio_simkl:/app/.data/simkl-sessions
+      - arvio_wetrakr:/app/.data/wetrakr-sessions
+
+volumes:
+  arvio-cloud-db:
+  arvio_simkl:
+  arvio_wetrakr:

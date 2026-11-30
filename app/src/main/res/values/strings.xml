@@ -564,6 +564,7 @@
     <string name="settings_cloud_synced">Cloud synced</string>
     <string name="settings_pill_installed">%1$d installed</string>
     <string name="settings_profile_scoped">Profile scoped</string>
+    <string name="settings_kids_tv_parent_approval">To enable TV for this kids profile, open Manage Profiles, edit the profile, and turn on Allow Live TV (parent PIN required when configured).</string>
     <string name="settings_cloud_connected">Cloud connected</string>
     <string name="settings_cloud_off">Cloud off</string>
     <string name="settings_trakt_connected">Trakt connected</string>

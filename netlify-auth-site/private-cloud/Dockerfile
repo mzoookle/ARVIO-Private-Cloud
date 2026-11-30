@@ -6,8 +6,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY netlify/functions ./netlify/functions
+COPY /netlify/functions ./netlify/functions
 COPY private-cloud ./private-cloud
 EXPOSE 3000
 USER node
-CMD ["node", "private-cloud/server.js"]
+CMD ["sh", "-ec", "node private-cloud/migrate.js && exec node private-cloud/server.js"]

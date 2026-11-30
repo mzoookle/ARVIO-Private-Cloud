@@ -347,8 +347,11 @@ internal fun tvGeneralRowsForSection(section: String): List<Int> {
             listOf(39, 9, 45)
         "ai_subtitles" -> listOf(28, 29, 30, 31, 32, 33) + LIVE_AI_SUBS_ROWS
         "playback" -> listOf(10, 11, 12, 43, 44, 61, 55, 13, 14, 34, 37, 16, 15, 40, 27, 62, 53, 54, 60)
-        "appearance" -> listOf(17, 49, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57) +
-            (if (com.arflix.tv.ui.components.KidsNavigation.hideLiveTv) emptyList() else listOf(58)) + 59
+        // Keep Show TV Player present even for a blocked kids profile. The row becomes
+        // read-only until a parent opts in via Manage Profiles -> Allow Live TV.
+        // A stable row count also prevents D-pad focus indices from jumping when
+        // the profile's parental permission changes.
+        "appearance" -> listOf(17, 49, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57, 58, 59)
         "profiles" -> listOf(19)
         "network" -> listOf(25, 26, 35)
         else -> emptyList()
@@ -1528,7 +1531,11 @@ fun SettingsScreen(
                                                 in 56..58 -> {
                                                     val section = com.arflix.tv.util.OPTIONAL_NAVIGATION_SECTIONS[
                                                         tvGeneralRowsForSection(currentSection)[contentFocusIndex] - 56]
-                                                    viewModel.setNavigationSectionVisible(section, section in uiState.hiddenNavigationSections)
+                                                    // Never allow a settings row to bypass the parental
+                                                    // Live TV opt-in even through TV remote key handling.
+                                                    if (section != "tv" || !com.arflix.tv.ui.components.KidsNavigation.hideLiveTv) {
+                                                        viewModel.setNavigationSectionVisible(section, section in uiState.hiddenNavigationSections)
+                                                    }
                                                 }
                                             }
                                         }
@@ -2231,6 +2238,7 @@ fun SettingsScreen(
                             showAddonStreamDetails = uiState.showAddonStreamDetails,
                             onShowAddonStreamDetailsToggle = { viewModel.setShowAddonStreamDetails(it) },
                             hiddenNavigationSections = uiState.hiddenNavigationSections,
+                            liveTvRequiresParentApproval = com.arflix.tv.ui.components.KidsNavigation.hideLiveTv,
                             onNavigationSectionVisibleChange = viewModel::setNavigationSectionVisible
                         )
                         if (showAiModelDialog) {
@@ -5815,9 +5823,10 @@ private fun MobileSettingsSubPage(
                 }
                 MobileSettingsCategory(title = stringResource(R.string.navigation_sections)) {
                     com.arflix.tv.util.OPTIONAL_NAVIGATION_SECTIONS
-                        .filter { it != "tv" || !com.arflix.tv.ui.components.KidsNavigation.hideLiveTv }
                         .forEach { section ->
-                            val visible = section !in uiState.hiddenNavigationSections
+                            val needsParentApproval = section == "tv" &&
+                                com.arflix.tv.ui.components.KidsNavigation.hideLiveTv
+                            val visible = !needsParentApproval && section !in uiState.hiddenNavigationSections
                             MobileSettingsRow(
                                 icon = when (section) {
                                     "search" -> Icons.Default.Search
@@ -5825,11 +5834,17 @@ private fun MobileSettingsSubPage(
                                     else -> Icons.Default.LiveTv
                                 },
                                 title = navigationVisibilityTitle(section),
-                                subtitle = stringResource(R.string.settings_profile_scoped),
+                                subtitle = stringResource(
+                                    if (needsParentApproval) R.string.settings_kids_tv_parent_approval
+                                    else R.string.settings_profile_scoped
+                                ),
                                 value = stringResource(if (visible) R.string.on else R.string.off),
                                 toggleChecked = visible,
+                                enabled = !needsParentApproval,
                                 isFocused = false,
-                                onClick = { viewModel.setNavigationSectionVisible(section, !visible) }
+                                onClick = {
+                                    if (!needsParentApproval) viewModel.setNavigationSectionVisible(section, !visible)
+                                }
                             )
                         }
                 }
@@ -7044,6 +7059,7 @@ private fun TvGeneralSettingsRows(
     showAddonStreamDetails: Boolean = false,
     onShowAddonStreamDetailsToggle: (Boolean) -> Unit = {},
     hiddenNavigationSections: Set<String> = emptySet(),
+    liveTvRequiresParentApproval: Boolean = false,
     onNavigationSectionVisibleChange: (String, Boolean) -> Unit = { _, _ -> }
 ) {
     Column {
@@ -7052,9 +7068,19 @@ private fun TvGeneralSettingsRows(
             when (rowId) {
                 in 56..58 -> {
                     val section = com.arflix.tv.util.OPTIONAL_NAVIGATION_SECTIONS[rowId - 56]
-                    SettingsToggleRow(navigationVisibilityTitle(section), stringResource(R.string.settings_profile_scoped),
-                        section !in hiddenNavigationSections, focusedIndex == localIndex,
-                        { onNavigationSectionVisibleChange(section, it) }, Modifier.settingsFocusSlot(localIndex))
+                    val needsParentApproval = section == "tv" && liveTvRequiresParentApproval
+                    SettingsToggleRow(
+                        navigationVisibilityTitle(section),
+                        stringResource(
+                            if (needsParentApproval) R.string.settings_kids_tv_parent_approval
+                            else R.string.settings_profile_scoped
+                        ),
+                        !needsParentApproval && section !in hiddenNavigationSections,
+                        focusedIndex == localIndex,
+                        { if (!needsParentApproval) onNavigationSectionVisibleChange(section, it) },
+                        Modifier.settingsFocusSlot(localIndex),
+                        interactive = !needsParentApproval
+                    )
                 }
                 55 -> SettingsToggleRow(stringResource(R.string.show_addon_stream_details),
                     stringResource(R.string.show_addon_stream_details_desc), showAddonStreamDetails,
