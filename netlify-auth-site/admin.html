@@ -47,6 +47,17 @@
       <section class="panel detail" id="devicePanel">
         <div class="top"><div><h2 style="margin:0">Android devices</h2><div class="muted">Account, device model, private app version, last-seen IP, and last check-in.</div></div><button id="refreshDevices" type="button">Refresh devices</button></div>
         <p class="muted">Only the private APK reports inventory. IPs are observed by the server; VPN, NAT and reverse proxies may affect them. Device entries are retained until deleted or purged.</p>
+        <div class="toolbar" style="align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0">
+          <label for="devicePruneDays">Prune devices last seen more than</label>
+          <select id="devicePruneDays" aria-label="Inactive device age">
+            <option value="30">30 days</option>
+            <option value="60">60 days</option>
+            <option value="90" selected>90 days</option>
+            <option value="180">180 days</option>
+            <option value="365">365 days</option>
+          </select>
+          <button type="button" id="pruneDevices" class="danger">Prune inactive devices</button>
+        </div>
         <p id="deviceStatus" class="status" role="status"></p>
         <div class="table-wrap"><table><thead><tr><th>Account / device</th><th>Version</th><th>Android</th><th>Last IP</th><th>Last seen</th><th>Action</th></tr></thead><tbody id="devicesBody"></tbody></table></div>
       </section>
@@ -156,6 +167,32 @@
     }catch(error){setStatus("releaseStatus",error.message,"error");}
     finally{$("releasePublish").disabled=false;}
   }
+  async function pruneInactiveDevices() {
+    const button = $("pruneDevices");
+    const days = Number($("devicePruneDays").value);
+    if (![30, 60, 90, 180, 365].includes(days) || button.disabled) return;
+    button.disabled = true;
+    try {
+      setStatus("deviceStatus", "Checking inactive device count…");
+      const options = dryRun => ({
+        method: "POST", headers: {"Content-Type":"application/json"},
+        body: JSON.stringify({action:"prune",olderThanDays:days,dryRun})
+      });
+      const preview = await request("admin-devices", options(true));
+      const count = Number(preview.eligible || 0);
+      if (!count) {setStatus("deviceStatus", `No devices older than ${days} days.`);return;}
+      if (!confirm(`Permanently remove ${count} device inventory record(s) last seen over ${days} days ago? This does not revoke sign-in or delete profile data. Reporting devices may reappear.`)) {
+        setStatus("deviceStatus", "Device pruning cancelled.");
+        return;
+      }
+      const result = await request("admin-devices", options(false));
+      await loadDevices();
+      setStatus("deviceStatus", `Pruned ${result.pruned} inactive device record(s).`,"success");
+    } catch (error) {
+      setStatus("deviceStatus", error.message || "Could not prune devices", "error");
+    } finally {button.disabled = false;}
+  }
+  $("pruneDevices").addEventListener("click",pruneInactiveDevices);
   $("refreshDevices").addEventListener("click",loadDevices);
   $("refreshReleases").addEventListener("click",loadReleases);
   $("releaseUploadForm").addEventListener("submit",uploadRelease);

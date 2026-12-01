@@ -35,7 +35,7 @@ class DeviceHeartbeatReporter @Inject constructor(
             val now = System.currentTimeMillis()
             val accountId = authRepository.getCurrentUserIdForSync() ?: return@withLock
             if (accountId == preferences.getString("last_account_id", null) &&
-                now - preferences.getLong("last_sent",0) < 12L * 60L * 60L * 1000L) return@withLock
+                now - preferences.getLong("last_sent",0) < 1L * 60L * 60L * 1000L) return@withLock
             val token = authRepository.getAccessToken()?.takeIf { it.isNotBlank() } ?: return@withLock
             val id = preferences.getString("installation_id",null) ?: UUID.randomUUID().toString().also {
                 preferences.edit().putString("installation_id",it).apply()

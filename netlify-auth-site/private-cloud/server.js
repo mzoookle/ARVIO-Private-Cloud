@@ -37,6 +37,10 @@ function isTrusted(address) {
 function requestIp(req) {
   let address=normalizedIp(req.socket?.remoteAddress);
   if(!isTrusted(address)) return net.isIP(address)?address:null;
+  // Pomerium's Envoy computes this address from its configured trusted hops.
+  // Never accept it unless the actual TCP peer is in ARVIO_TRUSTED_PROXY_CIDRS.
+  const envoyExternal = String(req.headers["x-envoy-external-address"] || "").trim();
+  if (net.isIP(envoyExternal)) return envoyExternal;
   // Work right-to-left, stopping at the nearest untrusted hop. Edge proxy must
   // append/replace X-Forwarded-For; never trust client-controlled header alone.
   const chain=String(req.headers["x-forwarded-for"]||"").split(",").map(x=>x.trim()).filter(Boolean);
