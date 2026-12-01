@@ -81,6 +81,23 @@ class PostgresBlobStore {
     };
   }
 
+  // ARVIO 2.5 account-sync-cursor uses Netlify Blobs' metadata-only API.
+  // Avoid fetching/decrypting the snapshot body just to obtain its revision.
+  async getMetadata(key, _options = {}) {
+    const result = await this.pool.query(
+      `SELECT metadata, etag
+         FROM public.arvio_blob_records
+        WHERE store_name = $1 AND blob_key = $2`,
+      [this.storeName, String(key)]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      metadata: this.decryptValue(row.metadata || {}),
+      etag: row.etag
+    };
+  }
+
   formatValue(value, type) {
     if (type === "json") return value;
     if (type === "arrayBuffer") {

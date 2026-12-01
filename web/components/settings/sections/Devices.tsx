@@ -6,6 +6,7 @@ import { ACCENTS, ACCENT_NAMES } from "@/lib/accents";
 import { isLinux, isMac, isWindows, setVlcProtocolReady, triggerDownload, vlcProtocolReady, VLC_SETUP_SH_URL, VLC_SETUP_URL } from "@/lib/externalPlayers";
 import { useAppPick } from "@/lib/store";
 import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
+import { kidsLevelOf } from "@/lib/kids";
 import { navigationSectionVisible, withNavigationSectionVisible } from "@/lib/navigationVisibility";
 import { DownloadsPanel } from "../DownloadsPanel";
 import { Group, Row, Segmented, Select, SectionHeader, Status, Swatches, TextInput, Toggle } from "../ui";
