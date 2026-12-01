@@ -8180,8 +8180,6 @@ class PlayerViewModel @Inject constructor(
         episodeNumber: Int?,
         navigationStartPositionMs: Long?
     ): ResumeData {
-        val navStart = navigationStartPositionMs?.coerceAtLeast(0L) ?: 0L
-
         val cloudEntry = watchHistoryRepository.getProgress(mediaType, mediaId, seasonNumber, episodeNumber)
         val cloudPositionMs = cloudEntry?.let { entry ->
             computeResumePositionMs(entry, mediaType, mediaId, seasonNumber, episodeNumber)
@@ -8199,11 +8197,11 @@ class PlayerViewModel @Inject constructor(
             }
         } ?: 0L
 
-        val finalPositionMs = when {
-            navStart > 0L -> navStart
-            cloudPositionMs > 0L || localPositionMs > 0L -> maxOf(cloudPositionMs, localPositionMs)
-            else -> 0L
-        }
+        // Explicit 0L means Start Over. Null means choose the saved resume point.
+        // Without this distinction, Start Over silently resumes from cloud history.
+        val finalPositionMs = selectInitialPlaybackPositionMs(
+            navigationStartPositionMs, cloudPositionMs, localPositionMs
+        )
 
         val useLocalStream = localPositionMs >= cloudPositionMs && localPositionMs > 0L
         val streamKey = if (useLocalStream) {
@@ -9434,6 +9432,12 @@ private object PlayerViewModelRegexes {
     // counterpart in a translated file, so it can only produce false pairs when line-matching.
     val SDH_ONLY = Regex("""^[\s♪♫]*(\[[^]]*]|\([^)]*\)|[-–—\s])*[\s♪♫]*$""")
 }
+
+// Null = resume using saved progress; explicit 0L = restart from the beginning.
+internal fun selectInitialPlaybackPositionMs(
+    requestedPositionMs: Long?, cloudPositionMs: Long, localPositionMs: Long
+): Long = requestedPositionMs?.coerceAtLeast(0L)
+    ?: maxOf(cloudPositionMs, localPositionMs, 0L)
 
 
 /**

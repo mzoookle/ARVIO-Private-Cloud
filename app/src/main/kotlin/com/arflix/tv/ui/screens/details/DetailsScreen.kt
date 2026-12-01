@@ -91,6 +91,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Visibility
@@ -339,6 +340,9 @@ fun DetailsScreen(
 
     // Stream Selector state
     var showStreamSelector by remember { mutableStateOf(false) }
+    // When a Start Over action opens the source picker, a later source selection must
+    // still start at 00:00 rather than inheriting the resume position from history.
+    var startOverPending by remember(mediaType, mediaId) { mutableStateOf(false) }
     var showTrailerPlayer by remember { mutableStateOf(false) }
     // Tell the app shell the trailer covers the screen, so the bottom bar stops
     // reserving its height. Reset on leaving, or the bar would stay hidden.
@@ -363,11 +367,13 @@ fun DetailsScreen(
         displayEpisode: Int?,
         startPositionMs: Long?,
         tmdbSeason: Int? = displaySeason,
-        tmdbEpisode: Int? = displayEpisode
+        tmdbEpisode: Int? = displayEpisode,
+        restartFromBeginning: Boolean = false
     ) {
         val state = currentUiState.value
         if (!viewModel.canStartPlayback(state.idleSyncRevision)) return
-        if (state.showSourcesBeforePlay) {
+        startOverPending = restartFromBeginning
+        if (state.showSourcesBeforePlay || (restartFromBeginning && !state.autoPlaySingleSource)) {
             showStreamSelector = true
             val identity = state.episodes.firstOrNull {
                 it.seasonNumber == displaySeason && it.episodeNumber == displayEpisode
@@ -387,6 +393,7 @@ fun DetailsScreen(
             tmdbSeason = tmdbSeason,
             tmdbEpisode = tmdbEpisode
         )
+        startOverPending = false
         viewModel.recordPlayedEpisode(mediaId, identity)
         if (identity != null) focusedSection = FocusSection.EPISODES
         // Let the player resolve this identity. The current Details snapshot may still
@@ -399,7 +406,7 @@ fun DetailsScreen(
             null,
             null,
             null,
-            startPositionMs,
+            playbackStartPositionMs(restartFromBeginning, startPositionMs),
             null
         )
     }
@@ -523,7 +530,18 @@ fun DetailsScreen(
         hasCollectionButton -> 6
         else -> 5
     }
-    val maxActionButtonIndex = 4 + (if (hasCollectionButton) 1 else 0) + (if (hasPersonalLists) 1 else 0)
+    val lastStandardButtonIndex = 4 + (if (hasCollectionButton) 1 else 0) + (if (hasPersonalLists) 1 else 0)
+    val selectedProgressPosition = selectedEpisodeIdentity?.let { identity ->
+        uiState.episodePlaybackProgress[identity]?.positionMs
+    }
+    val hasResumePosition = if (selectedEpisodeIdentity != null) {
+        (selectedProgressPosition ?: 0L) > 0L
+    } else {
+        (uiState.playPositionMs ?: 0L) > 0L
+    }
+    val startOverButtonIndex = if (hasResumePosition) lastStandardButtonIndex + 1 else -1
+    val maxActionButtonIndex = if (startOverButtonIndex >= 0) startOverButtonIndex else lastStandardButtonIndex
+    val currentStartOverButtonIndex = rememberUpdatedState(startOverButtonIndex)
     val currentListButtonIndex = rememberUpdatedState(listButtonIndex)
     val currentEpisodeIndex = rememberUpdatedState(episodeIndex)
     val currentSelectedEpisodeIdentity = rememberUpdatedState(selectedEpisodeIdentity)
@@ -540,6 +558,7 @@ fun DetailsScreen(
             selectedEpisodeRevision = uiState.idleSyncRevision
             tappedEpisode = null
             showStreamSelector = false
+            startOverPending = false
         }
     }
     fun selectedEpisodeIn(state: DetailsUiState, identity: EpisodeIdentity?): Episode? =
@@ -553,9 +572,11 @@ fun DetailsScreen(
             val currentEpIdx = currentEpisodeIndex.value
             val selectedEp = selectedEpisodeIn(state, currentSelectedEpisodeIdentity.value)
             // While a post-idle sync runs the play target may still be the stale one.
-            if (idx in 0..1 && !viewModel.canStartPlayback(state.idleSyncRevision)) Unit
+            if ((idx in 0..1 || idx == currentStartOverButtonIndex.value) &&
+                !viewModel.canStartPlayback(state.idleSyncRevision)) Unit
             else if (idx == currentListButtonIndex.value) viewModel.openListPicker() else when (idx) {
-                0 -> { // Play
+                0, currentStartOverButtonIndex.value -> { // Resume / Start Over
+                    val restartFromBeginning = idx == currentStartOverButtonIndex.value
                     val season = if (mediaType == MediaType.TV) {
                         selectedEp?.seasonNumber
                             ?: state.playSeason
@@ -586,13 +607,16 @@ fun DetailsScreen(
                         // A YouTube collection video has exactly one source: play it as if
                         // it had been picked, whatever the autoplay setting says.
                         val stream = YouTubeCollection.stream(youTubeVideoId)
+                        startOverPending = false
                         viewModel.recordPlayedEpisode(mediaId, null)
                         onNavigateToPlayer(
                             mediaType, mediaId, null, state.imdbId,
-                            stream.url, stream.addonId, stream.source, startPositionMs, null
+                            stream.url, stream.addonId, stream.source,
+                            playbackStartPositionMs(restartFromBeginning, startPositionMs), null
                         )
                     } else if (state.showSourcesBeforePlay || !state.autoPlaySingleSource) {
                         // Autoplay OFF → open the source picker; never auto-play.
+                        startOverPending = restartFromBeginning
                         showStreamSelector = true
                         val identity = selectedEp?.identity ?: state.episodes.firstOrNull {
                             it.seasonNumber == season && it.episodeNumber == episode
@@ -608,11 +632,13 @@ fun DetailsScreen(
                         requestFastAutoPlay(
                             state.imdbId, season, episode, startPositionMs,
                             selectedEp?.tmdbSeasonNumber ?: state.playTmdbSeason ?: season,
-                            selectedEp?.tmdbEpisodeNumber ?: state.playTmdbEpisode ?: episode
+                            selectedEp?.tmdbEpisodeNumber ?: state.playTmdbEpisode ?: episode,
+                            restartFromBeginning = restartFromBeginning
                         )
                     }
                 }
                 1 -> { // Sources
+                    startOverPending = false
                     showStreamSelector = true
                     val ep = selectedEp ?: state.episodes.getOrNull(currentEpIdx)
                     viewModel.loadStreams(state.imdbId, ep?.identity)
@@ -679,6 +705,7 @@ fun DetailsScreen(
                     selectedEpisodeIdentity = ep.identity
                 } else if (isMobile || state.showSourcesBeforePlay || !state.autoPlaySingleSource) {
                     selectedEpisodeIdentity = ep.identity
+                    startOverPending = false
                     showStreamSelector = true
                     viewModel.loadStreams(state.imdbId, ep.identity)
                 } else {
@@ -1052,6 +1079,7 @@ fun DetailsScreen(
                         collectionName = uiState.collectionName,
                         hasCollectionAction = uiState.collectionId != null,
                         listButtonIndex = listButtonIndex,
+                        startOverButtonIndex = startOverButtonIndex,
                         collectionIndex = collectionIndex,
                         focusedSection = focusedSection,
                         buttonIndex = buttonIndex,
@@ -1207,7 +1235,7 @@ fun DetailsScreen(
                 val identity = uiState.streamsEpisodeIdentity
                     ?: uiState.episodes.firstOrNull { it.identity == selectedEpisodeIdentity }?.identity
                     ?: uiState.episodes.getOrNull(episodeIndex)?.identity
-                val startPositionMs = if (mediaType == MediaType.MOVIE) {
+                val savedPositionMs = if (mediaType == MediaType.MOVIE) {
                     uiState.playPositionMs
                 } else {
                     identity?.let { uiState.episodePlaybackProgress[it]?.positionMs }
@@ -1216,6 +1244,8 @@ fun DetailsScreen(
                             identity?.displayEpisode == uiState.playEpisode
                         ) uiState.playPositionMs else null
                 }
+                val startPositionMs = playbackStartPositionMs(startOverPending, savedPositionMs)
+                startOverPending = false
                 viewModel.recordPlayedEpisode(mediaId, identity)
                 if (identity != null) focusedSection = FocusSection.EPISODES
                 onNavigateToPlayer(
@@ -1231,6 +1261,7 @@ fun DetailsScreen(
             },
             onClose = {
                 showStreamSelector = false
+                startOverPending = false
                 try { focusRequester.requestFocus() } catch (_: Exception) {}
             }
         )
@@ -1251,6 +1282,19 @@ fun DetailsScreen(
                         episode.tmdbSeasonNumber, episode.tmdbEpisodeNumber
                     )
                 },
+                onStartOver = {
+                    showEpisodeContextMenu = false
+                    selectedEpisodeRevision = uiState.idleSyncRevision
+                    tappedEpisode = episode
+                    selectedEpisodeIdentity = episode.identity
+                    val index = uiState.episodes.indexOfFirst { it.identity == episode.identity }
+                    if (index >= 0) episodeIndex = index
+                    requestFastAutoPlay(
+                        uiState.imdbId, episode.seasonNumber, episode.episodeNumber,
+                        0L, episode.tmdbSeasonNumber, episode.tmdbEpisodeNumber,
+                        restartFromBeginning = true
+                    )
+                },
                 onSelectSource = {
                     showEpisodeContextMenu = false
                     val state = currentUiState.value
@@ -1258,6 +1302,7 @@ fun DetailsScreen(
                         selectedEpisodeRevision = state.idleSyncRevision
                         tappedEpisode = episode
                         selectedEpisodeIdentity = episode.identity
+                        startOverPending = false
                         val index = state.episodes.indexOfFirst { it.identity == episode.identity }
                         if (index >= 0) episodeIndex = index
                         showStreamSelector = true
@@ -1347,6 +1392,7 @@ internal fun DetailsContent(
     collectionName: String? = null,
     hasCollectionAction: Boolean = collectionItems.isNotEmpty(),
     listButtonIndex: Int = -1,
+    startOverButtonIndex: Int = -1,
     collectionIndex: Int = 0,
     focusedSection: FocusSection,
     buttonIndex: Int,
@@ -1723,6 +1769,7 @@ internal fun DetailsContent(
                         },
                         onPlay = { onButtonClick(0) },
                         onSources = { onButtonClick(1) },
+                        onStartOver = if (startOverButtonIndex >= 0) ({ onButtonClick(startOverButtonIndex) }) else null,
                         onTrailer = { onButtonClick(2) },
                         onToggleWatched = { onButtonClick(3) },
                         onToggleWatchlist = { onButtonClick(4) },
@@ -2460,6 +2507,16 @@ internal fun DetailsContent(
                                 icon = Icons.AutoMirrored.Filled.PlaylistAdd,
                                 text = stringResource(R.string.list_add_to),
                                 isFocused = focusSectionForUi == FocusSection.BUTTONS && buttonIndex == listButtonIndex,
+                                isIconOnly = true
+                            )
+                        }
+                    }
+                    if (startOverButtonIndex >= 0) {
+                        Box(modifier = Modifier.clickable { onButtonClick(startOverButtonIndex) }) {
+                            PremiumActionButton(
+                                icon = Icons.Default.Replay,
+                                text = stringResource(R.string.details_start_over),
+                                isFocused = focusSectionForUi == FocusSection.BUTTONS && buttonIndex == startOverButtonIndex,
                                 isIconOnly = true
                             )
                         }

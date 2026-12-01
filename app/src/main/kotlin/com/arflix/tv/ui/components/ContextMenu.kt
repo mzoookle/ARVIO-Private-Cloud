@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -91,6 +92,7 @@ data class ContextAction(
  */
 object ContextActions {
     val play = ContextAction("play", R.string.play, Icons.Default.PlayArrow, Pink)
+    val startOver = ContextAction("start_over", R.string.details_start_over, Icons.Default.Replay, TextPrimary)
     val selectSource = ContextAction("sources", R.string.stream_title_select_source, Icons.Default.Info, TextPrimary)
     val markWatched = ContextAction("mark_watched", R.string.component_ctx_mark_watched, Icons.Default.Visibility, AccentGreen)
     val markUnwatched = ContextAction("mark_unwatched", R.string.component_ctx_mark_unwatched, Icons.Default.VisibilityOff, TextSecondary)
@@ -408,13 +410,15 @@ fun EpisodeContextMenu(
     onPlay: () -> Unit,
     onSelectSource: () -> Unit,
     onToggleWatched: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onStartOver: (() -> Unit)? = null
 ) {
-    val actions = listOf(
-        ContextActions.play,
-        ContextActions.selectSource,
-        if (isWatched) ContextActions.markUnwatched else ContextActions.markWatched
-    )
+    val actions = buildList {
+        add(ContextActions.play)
+        if (onStartOver != null) add(ContextActions.startOver)
+        add(ContextActions.selectSource)
+        add(if (isWatched) ContextActions.markUnwatched else ContextActions.markWatched)
+    }
 
     ContextMenu(
         isVisible = isVisible,
@@ -424,6 +428,7 @@ fun EpisodeContextMenu(
         onAction = { action ->
             when (action.id) {
                 "play" -> onPlay()
+                "start_over" -> onStartOver?.invoke()
                 "sources" -> onSelectSource()
                 "mark_watched", "mark_unwatched" -> onToggleWatched()
             }

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayCircleFilled
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Layers
 import androidx.compose.material.icons.outlined.Movie
@@ -62,6 +63,7 @@ internal fun MobileDetailsActions(
     onToggleWatched: () -> Unit,
     onToggleWatchlist: () -> Unit,
     onAddToList: (() -> Unit)? = null,
+    onStartOver: (() -> Unit)? = null,
 ) {
     val buttonHeight = maxOf(52f, 40f * LocalDensity.current.fontScale + 12f).dp
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -83,6 +85,15 @@ internal fun MobileDetailsActions(
                     primary = false,
                     onClick = onSources,
                     modifier = Modifier.weight(1f).height(buttonHeight).testTag("details_sources"),
+                )
+            }
+            if (onStartOver != null) {
+                PrimaryDetailsAction(
+                    label = stringResource(R.string.details_start_over),
+                    icon = Icons.Default.Replay,
+                    primary = false,
+                    onClick = onStartOver,
+                    modifier = Modifier.fillMaxWidth().height(buttonHeight).testTag("details_start_over"),
                 )
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
