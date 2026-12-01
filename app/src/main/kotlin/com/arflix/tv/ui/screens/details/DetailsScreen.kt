@@ -63,6 +63,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import com.arflix.tv.ui.components.WatchedBadge
+import com.arflix.tv.ui.components.WatchedThumbnailOverlay
 import com.arflix.tv.ui.components.LocalBottomBarInset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -3278,6 +3279,7 @@ private fun DetailsEpisodeRail(
                         isSelected = episode.identity == selectedEpisodeIdentity,
                         cardWidth = episodeCardWidth,
                         isFocused = isFocused && !episodeFixedFocus,
+                        watchedFocusOverride = isFocused,
                         spoilerBlurEnabled = spoilerBlurEnabled,
                         onClick = onClickForEpisode
                     )
@@ -4120,6 +4122,7 @@ internal fun EpisodeCard(
     cardWidth: androidx.compose.ui.unit.Dp = 300.dp,
     isFocused: Boolean,
     spoilerBlurEnabled: Boolean = false,
+    watchedFocusOverride: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -4229,7 +4232,8 @@ internal fun EpisodeCard(
                         maxLines = 1
                     )
                 }
-                if (episode.isWatched) {
+                // Leave the Android phone's original top-left tick unchanged.
+                if (episode.isWatched && LocalDeviceType.current.isTouchDevice()) {
                     Icon(Icons.Default.Check, stringResource(R.string.watched), tint = ArvioSkin.colors.watchedGreen, modifier = Modifier.size(16.dp))
                 }
             }
@@ -4328,7 +4332,22 @@ internal fun EpisodeCard(
                     )
                 }
             }
-
+            // TV: prominent check across the thumbnail when idle. On D-pad focus,
+            // including the TV rail's fixed-focus mode, show the normal corner tick.
+            if (episode.isWatched && !LocalDeviceType.current.isTouchDevice()) {
+                if (isFocused || watchedFocusOverride) {
+                    WatchedBadge(
+                        modifier = Modifier.align(Alignment.BottomEnd)
+                            .padding(bottom = 10.dp, end = 10.dp)
+                            .testTag("episode_watched_${episode.seasonNumber}_${episode.episodeNumber}"),
+                        size = 22.dp
+                    )
+                } else {
+                    WatchedThumbnailOverlay(
+                        modifier = Modifier.testTag("episode_watched_overlay_${episode.seasonNumber}_${episode.episodeNumber}")
+                    )
+                }
+            }
         }
     }
 }

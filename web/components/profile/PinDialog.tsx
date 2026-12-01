@@ -9,11 +9,13 @@ import { verifyProfilePin } from "@/lib/profilePin";
 import type { Profile } from "@/lib/types";
 
 /** Asks for a profile's PIN, or its parent PIN when [storedPin] / [label] say so (kids profiles). */
-export function PinDialog({ profile, onUnlock, onClose, storedPin, label = "Profile PIN" }: {
+export function PinDialog({ profile, onUnlock, onClose, storedPin, acceptedPins, label = "Profile PIN" }: {
   profile: Profile;
   onUnlock: (pin: string) => void;
   onClose: () => void;
   storedPin?: string | null;
+  /** Optional household management PINs (any existing kids-profile parent PIN is valid). */
+  acceptedPins?: string[];
   label?: "Profile PIN" | "Parent PIN";
 }) {
   const translateUi = useTranslation();
@@ -35,7 +37,9 @@ export function PinDialog({ profile, onUnlock, onClose, storedPin, label = "Prof
         if (checking) return;
         if (Date.now() < retryAfter.current) { setError(translateUi("Please wait 30 seconds before trying again.")); return; }
         setChecking(true);
-        const valid = await verifyProfilePin(pin, storedPin === undefined ? profile.pin : storedPin);
+        const valid = acceptedPins?.length
+          ? (await Promise.all(acceptedPins.map(hash => verifyProfilePin(pin, hash)))).some(Boolean)
+          : await verifyProfilePin(pin, storedPin === undefined ? profile.pin : storedPin);
         setChecking(false);
         if (valid) { onUnlock(pin); return; }
         attempts.current++;

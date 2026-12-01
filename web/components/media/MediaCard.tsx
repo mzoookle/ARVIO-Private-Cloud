@@ -2,7 +2,7 @@
 import { useTranslation } from "@/lib/i18n";
 
 
-import { BadgeCheck, Clapperboard } from "lucide-react";
+import { BadgeCheck, Check, Clapperboard } from "lucide-react";
 import { memo, useEffect, useRef, useState } from "react";
 import { config } from "@/lib/config";
 import { homeFetchPriority } from "@/lib/fetchPriority";
@@ -236,7 +236,7 @@ function MediaCardBase({ item, onOpen, onFocus, posterMode, rank, hideService }:
     <button
       ref={cardRef}
       type="button"
-      className={`media-card ${effectivePosterMode ? "is-poster" : ""} ${rank ? "is-ranked" : ""}`}
+      className={`media-card ${effectivePosterMode ? "is-poster" : ""} ${rank ? "is-ranked" : ""} ${watched && !effectivePosterMode ? "has-watched-overlay" : ""}`}
       onClick={handleClick}
       onContextMenu={handleContextMenu}
       onTouchStart={handleTouchStart}
@@ -269,6 +269,11 @@ function MediaCardBase({ item, onOpen, onFocus, posterMode, rank, hideService }:
         {serviceBadges.length > 0 && (
           <span className="card-services top-left">
             {serviceBadges.map((badge) => <img key={badge} src={badge} alt="" loading="lazy" />)}
+          </span>
+        )}
+        {watched && !effectivePosterMode && (
+          <span className="watched-overlay" aria-hidden="true">
+            <span className="watched-overlay-icon"><Check size={46} strokeWidth={3.5} /></span>
           </span>
         )}
         {watched && <span className="watched-badge" aria-label={translateUi("Watched")}><BadgeCheck size={13} /></span>}

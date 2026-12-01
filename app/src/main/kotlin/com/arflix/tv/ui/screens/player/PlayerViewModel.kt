@@ -39,6 +39,7 @@ import com.arflix.tv.data.repository.RecentPlayedSourceRepository
 import com.arflix.tv.data.repository.SkipInterval
 import com.arflix.tv.data.repository.SkipIntroRepository
 import com.arflix.tv.data.repository.StreamRepository
+import com.arflix.tv.data.repository.usesSlowAggregatorTimeout
 import com.arflix.tv.data.model.StreamIntegrationType
 import com.arflix.tv.data.model.StreamSearchMode
 import com.arflix.tv.data.repository.StreamIntegrationRepository
@@ -1696,7 +1697,7 @@ class PlayerViewModel @Inject constructor(
                                         title = lookupTitle,
                                         year = null,
                                         tmdbId = currentMediaId,
-                                        timeoutMs = 3_500L,
+                                        timeoutMs = 12_000L,
                                         providerId = providerItem.id
                                     )
                                 } else {
@@ -1707,7 +1708,7 @@ class PlayerViewModel @Inject constructor(
                                         title = lookupTitle,
                                         tmdbId = currentMediaId,
                                         tvdbId = currentTvdbId,
-                                        timeoutMs = 3_500L,
+                                        timeoutMs = 12_000L,
                                         providerId = providerItem.id
                                     )
                                 }
@@ -1732,7 +1733,11 @@ class PlayerViewModel @Inject constructor(
                                         originalLanguage = currentOriginalLanguage,
                                         animeQueryOverride = animeQueryOverride,
                                         airDate = currentAirDate,
-                                        timeoutMs = 3_500L,
+                                        // Aggregators fan out to several upstreams. Do not let the old
+                                        // 3.5-second outer timeout override their 20/25-second internal budget.
+                                        timeoutMs = if (usesSlowAggregatorTimeout(targetAddon)) {
+                                            if (mediaType == MediaType.MOVIE) 30_000L else 35_000L
+                                        } else 12_000L,
                                         nativeType = mediaRepository.addonNativeType(mediaId)
                                     )
                                 } else emptyList()
@@ -1745,13 +1750,13 @@ class PlayerViewModel @Inject constructor(
                                     season = seasonNumber,
                                     episode = episodeNumber,
                                     imdbId = effectiveStreamId,
-                                    timeoutMs = 3_500L
+                                    timeoutMs = 12_000L
                                 )
                             }
                             StreamIntegrationType.PLUGINS -> {
                                 if (streamIntegrationRepository.isIntegrationEnabled(StreamIntegrationType.PLUGINS)) {
                                     val pluginStreams = mutableListOf<StreamSource>()
-                                    withTimeoutOrNull(3_500L) {
+                                    withTimeoutOrNull(12_000L) {
                                         try {
                                             pluginManager.executeScrapersStreaming(
                                                 tmdbId = mediaId.toString(),
@@ -1782,7 +1787,7 @@ class PlayerViewModel @Inject constructor(
                                         title = lookupTitle,
                                         year = null,
                                         tmdbId = currentMediaId,
-                                        timeoutMs = 3_500L,
+                                        timeoutMs = 12_000L,
                                         originalTitle = lookupOriginalTitle,
                                         providerId = providerItem.id
                                     )
@@ -1794,7 +1799,7 @@ class PlayerViewModel @Inject constructor(
                                         title = lookupTitle,
                                         tmdbId = currentMediaId,
                                         tvdbId = currentTvdbId,
-                                        timeoutMs = 3_500L,
+                                        timeoutMs = 12_000L,
                                         originalTitle = lookupOriginalTitle,
                                         providerId = providerItem.id
                                     )

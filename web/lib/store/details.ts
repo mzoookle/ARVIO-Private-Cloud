@@ -121,6 +121,51 @@ export function useDetailsSources(store: StoreCore) {
     })();
   }, []);
 
+  // The Web store used to run add-ons + IPTV concurrently regardless of
+  // streamSearchMode. Strict sequential discovery publishes no partial batch:
+  // autoplay cannot choose a fast lower-priority integration while AIOStreams
+  // is still resolving. Add-ons are searched in their configured list order.
+  const findSequentialSources = useCallback(async (
+    item: MediaItem,
+    season: number | undefined,
+    episode: number | undefined,
+    generation: number,
+    publish: (rows: StreamSource[]) => void
+  ): Promise<StreamSource[]> => {
+    const stillCurrent = () => sourceGeneration.current === generation;
+    const installed = addonsRef.current.filter((addon) =>
+      addon.enabled !== false &&
+      !settingsRef.current.disabledAddonIds?.includes(addon.id) &&
+      (!addon.resources?.length || addon.resources.some((resource) =>
+        (typeof resource === "string" ? resource : resource.name) === "stream"
+      ))
+    );
+    for (const addon of installed) {
+      if (!stillCurrent()) return [];
+      // Do not pass a progressive callback. AIOStreams may still be waiting on
+      // providers even after its first intermediary update.
+      const found = await getStreamsProgressive([addon], item, season, episode).catch(() => [] as StreamSource[]);
+      if (!stillCurrent()) return [];
+      const playable = found.filter((source) => {
+        const url = source.url?.trim() ?? "";
+        return !!url && !url.toLowerCase().startsWith("magnet:");
+      });
+      if (playable.length) {
+        publish(found);
+        return found;
+      }
+    }
+    // Native add-on and YouTube titles are not alternate IPTV/home-server
+    // catalog entries. Only normal TMDB titles can fall back to these sources.
+    if (isAddonNative(item) || isYouTubeItem(item)) return [];
+    for (const search of [appendVodSources, appendHomeServerSources, appendTelegramSources]) {
+      if (!stillCurrent()) return [];
+      const found = await search(item, season, episode);
+      if (!stillCurrent()) return [];
+      if (found.some((source) => !!source.url?.trim())) return found;
+    }
+    return [];
+  }, []);
   // openDetails reads the latest rail without re-creating the callback.
   const continueWatchingRef = useRef(continueWatching);
   continueWatchingRef.current = continueWatching;
@@ -183,23 +228,31 @@ export function useDetailsSources(store: StoreCore) {
     // know their episode, so load that episode's sources without an extra tap.
     if (item.mediaType === "movie") {
       setBusy("Finding sources");
-      const supplemental = Promise.allSettled([appendVodSources(withResumeEpisode), appendHomeServerSources(withResumeEpisode), appendTelegramSources(withResumeEpisode)]);
-      const found = await getStreamsProgressive(addonsRef.current, withResumeEpisode, undefined, undefined, publish).catch(() => []);
-      publish(found);
-      await supplemental;
+      if (settingsRef.current.streamSearchMode === "sequential") {
+        await findSequentialSources(withResumeEpisode, undefined, undefined, generation, publish);
+      } else {
+        const supplemental = Promise.allSettled([appendVodSources(withResumeEpisode), appendHomeServerSources(withResumeEpisode), appendTelegramSources(withResumeEpisode)]);
+        const found = await getStreamsProgressive(addonsRef.current, withResumeEpisode, undefined, undefined, publish).catch(() => []);
+        publish(found);
+        await supplemental;
+      }
     } else if (withResumeEpisode.seasonNumber != null && withResumeEpisode.episodeNumber != null) {
       setSelectedEpisode({ season: withResumeEpisode.seasonNumber, episode: withResumeEpisode.episodeNumber });
       setBusy("Finding sources");
-      const supplemental = Promise.allSettled([appendVodSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber), appendHomeServerSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber), appendTelegramSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber)]);
-      const found = await getStreamsProgressive(
-        addonsRef.current,
-        withResumeEpisode,
-        withResumeEpisode.seasonNumber,
-        withResumeEpisode.episodeNumber,
-        publish
-      ).catch(() => []);
-      publish(found);
-      await supplemental;
+      if (settingsRef.current.streamSearchMode === "sequential") {
+        await findSequentialSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber, generation, publish);
+      } else {
+        const supplemental = Promise.allSettled([appendVodSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber), appendHomeServerSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber), appendTelegramSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber)]);
+        const found = await getStreamsProgressive(
+          addonsRef.current,
+          withResumeEpisode,
+          withResumeEpisode.seasonNumber,
+          withResumeEpisode.episodeNumber,
+          publish
+        ).catch(() => []);
+        publish(found);
+        await supplemental;
+      }
     }
     if (sourceGeneration.current === generation) setBusy("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -212,6 +265,12 @@ export function useDetailsSources(store: StoreCore) {
     setStreams([]);
     setBusy("Finding sources");
 
+    if (settingsRef.current.streamSearchMode === "sequential") {
+      const found = await findSequentialSources(item, season, episode, generation, publish);
+      if (sourceGeneration.current !== generation) return [];
+      setBusy("");
+      return found;
+    }
     const supplemental = Promise.all([appendVodSources(item, season, episode), appendHomeServerSources(item, season, episode), appendTelegramSources(item, season, episode)]);
     const found = await getStreamsProgressive(addonsRef.current, item, season, episode, publish).catch(() => []);
     publish(found);

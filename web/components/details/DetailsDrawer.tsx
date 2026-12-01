@@ -138,6 +138,9 @@ function DetailsView({ item }: { item: MediaItem }) {
       isDebrid: (stream) => Boolean(parseDebridStream(stream.originalUrl ?? stream.url)),
       methodOf: (stream) => String(browserPlaybackTier(stream)),
       verify: verifyAutoplayCandidates,
+      // Waiting for a sequential AIOStreams search may legitimately exceed the
+      // default 45s autoplay window (e.g. multiple IDs and resolver retries).
+      maxWaitMs: settings.streamSearchMode === "sequential" ? 180_000 : undefined,
       signal: controller.signal
     }).then(({ stream: source }) => {
       if (controller.signal.aborted) return;

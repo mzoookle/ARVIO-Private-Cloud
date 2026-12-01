@@ -45,8 +45,10 @@ import com.arflix.tv.data.repository.MdbListRepository
 import com.arflix.tv.data.repository.ProfileManager
 import com.arflix.tv.data.repository.RecentPlayedSourceRepository
 import com.arflix.tv.data.model.StreamIntegrationType
+import com.arflix.tv.data.model.StreamSearchMode
 import com.arflix.tv.data.repository.StreamIntegrationRepository
 import com.arflix.tv.data.repository.StreamRepository
+import com.arflix.tv.data.repository.usesSlowAggregatorTimeout
 import com.arflix.tv.data.repository.providerScopedStreamIdentity
 import com.arflix.tv.data.repository.TraktRepository
 import com.arflix.tv.network.NetworkMonitor
@@ -2546,6 +2548,147 @@ class DetailsViewModel @Inject constructor(
                 val vodEnabled = !isYouTubeVideo && streamIntegrationRepository.isIntegrationEnabled(StreamIntegrationType.IPTV_VOD)
                 val hasIptvVodProviders = vodEnabled && streamRepository.hasIptvVodProviders()
                 if (!isCurrentRequest()) return@launch
+                // In Sequential mode, the details/source picker must use the SAME
+                // provider priority as player autoplay. Do not launch the independent
+                // IPTV/home-server jobs or the parallel Stremio aggregator below.
+                if (!isYouTubeVideo && streamIntegrationRepository.getSearchMode() == StreamSearchMode.SEQUENTIAL) {
+                    val providers = streamIntegrationRepository.observeProviderItems().first()
+                        .filter { it.isEnabled }
+                    val installed = streamRepository.installedAddonsForSourceResolution()
+                    val season = if (requestMediaType == MediaType.MOVIE) null else canonicalSeason ?: 1
+                    val episode = if (requestMediaType == MediaType.MOVIE) null else canonicalEpisode ?: 1
+                    val title = item?.title.orEmpty()
+                    val year = item?.year?.toIntOrNull()
+                    var selected = emptyList<StreamSource>()
+                    for ((idx, provider) in providers.withIndex()) {
+                        if (!isCurrentRequest()) return@launch
+                        val candidates: List<StreamSource> = try {
+                            when (provider.type) {
+                                StreamIntegrationType.STREMIO_ADDONS -> {
+                                    val addon = installed.firstOrNull { it.id == provider.id }
+                                        ?: installed.firstOrNull { it.id.equals(provider.id, ignoreCase = true) }
+                                        ?: installed.firstOrNull {
+                                            provider.id == "stremio:${it.id}" || provider.rawProviderKeys.contains(it.id)
+                                        }
+                                    if (addon == null || effectiveStreamId.isNullOrBlank()) emptyList()
+                                    else streamRepository.resolveAddonStreams(
+                                        addon = addon,
+                                        mediaType = requestMediaType,
+                                        imdbId = effectiveStreamId,
+                                        title = title,
+                                        year = year,
+                                        season = season,
+                                        episode = episode,
+                                        tmdbId = requestMediaId,
+                                        tvdbId = _uiState.value.tvdbId,
+                                        genreIds = genreIds,
+                                        originalLanguage = originalLanguage,
+                                        animeQueryOverride = animeQueryOverride,
+                                        timeoutMs = if (usesSlowAggregatorTimeout(addon)) {
+                                            if (requestMediaType == MediaType.MOVIE) 30_000L else 35_000L
+                                        } else 12_000L,
+                                        nativeType = mediaRepository.addonNativeType(requestMediaId)
+                                    )
+                                }
+                                StreamIntegrationType.HOME_SERVER -> {
+                                    if (requestMediaType == MediaType.MOVIE) {
+                                        streamRepository.resolveMovieHomeServerSources(
+                                            imdbId = resolvedImdbId, title = title, year = year,
+                                            tmdbId = requestMediaId, timeoutMs = 12_000L,
+                                            providerId = provider.id
+                                        )
+                                    } else {
+                                        streamRepository.resolveEpisodeHomeServerSources(
+                                            imdbId = resolvedImdbId, season = season ?: 1,
+                                            episode = episode ?: 1, title = title,
+                                            tmdbId = requestMediaId, tvdbId = _uiState.value.tvdbId,
+                                            timeoutMs = 12_000L, providerId = provider.id
+                                        )
+                                    }
+                                }
+                                StreamIntegrationType.IPTV_VOD -> {
+                                    if (requestMediaType == MediaType.MOVIE) {
+                                        streamRepository.resolveMovieVodSources(
+                                            imdbId = resolvedImdbId, title = title, year = year,
+                                            tmdbId = requestMediaId, timeoutMs = 12_000L,
+                                            originalTitle = item?.originalTitle,
+                                            providerId = provider.id
+                                        )
+                                    } else {
+                                        streamRepository.resolveEpisodeVodSources(
+                                            imdbId = resolvedImdbId, season = season ?: 1,
+                                            episode = episode ?: 1, title = title,
+                                            tmdbId = requestMediaId, tvdbId = _uiState.value.tvdbId,
+                                            timeoutMs = 12_000L,
+                                            originalTitle = item?.originalTitle,
+                                            providerId = provider.id
+                                        )
+                                    }
+                                }
+                                StreamIntegrationType.TELEGRAM -> {
+                                    if (streamRepository.isTelegramSearchOnClick()) emptyList()
+                                    else streamRepository.resolveTelegramStreams(
+                                        mediaType = requestMediaType, title = title, year = year,
+                                        season = season, episode = episode,
+                                        imdbId = effectiveStreamId, timeoutMs = 12_000L
+                                    )
+                                }
+                                StreamIntegrationType.PLUGINS -> {
+                                    val found = mutableListOf<StreamSource>()
+                                    withTimeoutOrNull(12_000L) {
+                                        pluginManager.executeScrapersStreaming(
+                                            tmdbId = requestMediaId.toString(),
+                                            mediaType = if (requestMediaType == MediaType.MOVIE) "movie" else "tv",
+                                            season = season, episode = episode,
+                                            allowedProviderIds = setOf(provider.id)
+                                        ).collect { (_, results) ->
+                                            if (results != null) found.addAll(results.map { it.toStreamSource() })
+                                        }
+                                    }
+                                    found
+                                }
+                                // The YouTube row remains a manual search action.
+                                StreamIntegrationType.YOUTUBE -> emptyList()
+                            }
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            Log.w(TAG, "[SequentialSources] provider failed: ${provider.type}", e)
+                            emptyList()
+                        }
+                        if (!isCurrentRequest()) return@launch
+                        // Wait for the whole provider to finish. Publish only a usable batch,
+                        // so IPTV cannot win autoplay merely by returning first.
+                        val playable = streamRepository.applyQualityRegexFilters(candidates)
+                            .filter { source ->
+                                val url = source.url?.trim().orEmpty()
+                                url.isNotEmpty() && !url.startsWith("magnet:", ignoreCase = true)
+                            }
+                        _uiState.value = _uiState.value.copy(
+                            completedAddons = idx + 1,
+                            totalAddons = providers.size
+                        )
+                        if (playable.isNotEmpty()) {
+                            selected = playable
+                            break
+                        }
+                    }
+                    if (!isCurrentRequest()) return@launch
+                    val finalStreams = sortPlayableStreamsFirst(selected.distinctBy(::providerScopedStreamIdentity))
+                    _uiState.value = _uiState.value.copy(
+                        isLoadingStreams = false,
+                        completedAddons = providers.size,
+                        totalAddons = providers.size,
+                        streams = finalStreams,
+                        hasStreamingAddons = hasAnyStreamProvider(
+                            streamingAddonCount = streamRepository.installedAddons.first()
+                                .count { it.isVodStreamingAddon() },
+                            hasHomeServerConnections = hasHomeServerConnections,
+                            hasIptvVodProviders = hasIptvVodProviders
+                        )
+                    )
+                    if (finalStreams.isNotEmpty()) prewarmVisibleStreams(finalStreams)
+                    return@launch
+                }
                 if (hasHomeServerConnections) {
                     homeServerAppendJob = viewModelScope.launch {
                         try {

@@ -36,16 +36,28 @@ export function ProfileSelectionScreen() {
     : translateUi("Could not save this profile.");
   const [openingProfileId, setOpeningProfileId] = useState<string | null>(null);
   const [lockedProfile, setLockedProfile] = useState<Profile | null>(null);
-  // A kids profile's parent PIN guards editing and deleting it, never watching (Android parity).
-  const [parentGateProfile, setParentGateProfile] = useState<Profile | null>(null);
+  // Once a kids profile exists, its existing parent PIN also protects Add/Manage Profiles.
+  // The grant is only kept in this mounted selector, never localStorage or cloud settings.
+  const [managementGate, setManagementGate] = useState<"add" | "manage" | null>(null);
+  const [managementAuthorized, setManagementAuthorized] = useState(false);
+  const parentPinProfiles = profiles.filter(p => p.isKidsProfile && Boolean(p.parentPin));
+  const parentPinHashes = parentPinProfiles.map(p => p.parentPin!);
+  const requestManagement = (action: "add" | "manage") => {
+    if (parentPinProfiles.length && !managementAuthorized) {
+      setManagementGate(action);
+      return;
+    }
+    if (action === "add") setDialog({ mode: "add" });
+    else { setManageMode(true); setManagementAuthorized(true); }
+  };
 
   const openProfile = (profile: Profile, pin?: string) => {
-    if (profile.isLocked && profile.pin && !pin) { setLockedProfile(profile); return; }
     if (manageMode) {
-      if (profile.isKidsProfile && profile.parentPin) { setParentGateProfile(profile); return; }
+      if (parentPinProfiles.length && !managementAuthorized) { setManagementGate("manage"); return; }
       setDialog({ mode: "edit", profile });
       return;
     }
+    if (profile.isLocked && profile.pin && !pin) { setLockedProfile(profile); return; }
     setOpeningProfileId(profile.id);
     void selectProfile(profile, pin).finally(() => setOpeningProfileId(null));
   };
@@ -81,7 +93,7 @@ export function ProfileSelectionScreen() {
           ))}
 
           {profiles.length < 5 && (
-            <button type="button" className="profile-pick" onClick={() => setDialog({ mode: "add" })}>
+            <button type="button" className="profile-pick" onClick={() => requestManagement("add")}>
               <div className="avatar-tile add">
                 <Plus size={48} />
               </div>
@@ -90,7 +102,10 @@ export function ProfileSelectionScreen() {
           )}
         </div>
 
-        <button type="button" className="manage-profiles-btn" onClick={() => setManageMode(!manageMode)}>
+        <button type="button" className="manage-profiles-btn" onClick={() => {
+          if (manageMode) { setManageMode(false); setManagementAuthorized(false); }
+          else requestManagement("manage");
+        }}>
           {manageMode ? translateUi("Done") : translateUi("Manage Profiles")}
         </button>
 
@@ -116,10 +131,21 @@ export function ProfileSelectionScreen() {
         openProfile(lockedProfile, pin);
         setLockedProfile(null);
       }} />}
-      {parentGateProfile && <PinDialog profile={parentGateProfile} storedPin={parentGateProfile.parentPin} label="Parent PIN" onClose={() => setParentGateProfile(null)} onUnlock={() => {
-        setDialog({ mode: "edit", profile: parentGateProfile });
-        setParentGateProfile(null);
-      }} />}
+      {managementGate && parentPinProfiles[0] && (
+        <PinDialog
+          profile={parentPinProfiles[0]}
+          acceptedPins={parentPinHashes}
+          label="Parent PIN"
+          onClose={() => setManagementGate(null)}
+          onUnlock={() => {
+            const action = managementGate;
+            setManagementGate(null);
+            setManagementAuthorized(true);
+            if (action === "manage") setManageMode(true);
+            else setDialog({ mode: "add" });
+          }}
+        />
+      )}
       {dialog && (
         <ProfileDialog
           key={`${dialog.mode}:${dialog.profile?.id ?? "new"}`}
@@ -132,6 +158,7 @@ export function ProfileSelectionScreen() {
               if (dialog.mode === "add") await createProfile(result.name, result.avatarColor, result.avatarId, { ...result });
               else if (dialog.profile) await updateProfile({ ...dialog.profile, ...result });
               setDialog(null);
+              if (dialog.mode === "add" || !manageMode) setManagementAuthorized(false);
             } catch (error) {
               // Saved locally but not synced: keep the dialog (now editing the
               // saved profile) so Save retries without creating a duplicate.
@@ -146,7 +173,7 @@ export function ProfileSelectionScreen() {
               throw error;
             }
           } : undefined}
-          onClose={() => setDialog(null)}
+          onClose={() => { setDialog(null); if (!manageMode) setManagementAuthorized(false); }}
         />
       )}
     </main>

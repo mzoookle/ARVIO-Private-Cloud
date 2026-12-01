@@ -1804,6 +1804,47 @@
   left: 10px;
   right: auto;
 }
+/* Idle watched episodes: a readable whole-thumbnail check. On hover, keyboard
+   focus, or focus within (episode action menu), restore the original artwork
+   and small bottom-right badge. Visual only: no impact on click targets. */
+.episode-art-card.is-watched .episode-watched-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.54);
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 150ms ease;
+}
+.episode-art-card.is-watched .episode-watched-overlay-icon {
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.97);
+  color: #111;
+  box-shadow: 0 5px 24px rgba(0, 0, 0, 0.42);
+}
+.episode-art-card.is-watched .episode-card-watched {
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.episode-art-card.is-watched:is(:hover, :focus-visible) .episode-watched-overlay,
+.episode-card-wrap:focus-within .episode-watched-overlay {
+  opacity: 0;
+}
+.episode-art-card.is-watched:is(:hover, :focus-visible) .episode-card-watched,
+.episode-card-wrap:focus-within .episode-card-watched {
+  opacity: 1;
+}
+/* Keep the simple corner indicator on narrow touch layouts. */
+@media (max-width: 680px) {
+  .episode-art-card.is-watched .episode-watched-overlay { display: none; }
+  .episode-art-card.is-watched .episode-card-watched { opacity: 1; }
+}
 .spoiler-blur .episode-art-card .episode-card-overview { filter: blur(5px); transition: filter 160ms ease; }
 .spoiler-blur .episode-art-card:is(:hover, :focus-visible) .episode-card-overview { filter: none; }
 .episodes-section .season-tabs { gap: 8px; }

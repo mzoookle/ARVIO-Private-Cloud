@@ -49,6 +49,11 @@ export function EpisodeCard({ episode, active, watched, progress, onPlay, onCont
             </span>
             <span className="episode-card-overview">{episode.overview || ""}</span>
           </span>
+          {watched && (
+            <span className="episode-watched-overlay" aria-hidden="true">
+              <span className="episode-watched-overlay-icon"><Check size={46} strokeWidth={3.5} /></span>
+            </span>
+          )}
           {watched && <span className="episode-card-watched" aria-hidden="true"><Check size={14} /></span>}
           {percent != null && (
             <span className="episode-progress" aria-hidden="true"><span style={{ width: `${percent}%` }} /></span>

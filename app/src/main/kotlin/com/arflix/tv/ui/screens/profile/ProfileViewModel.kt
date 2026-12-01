@@ -112,6 +112,25 @@ class ProfileViewModel @Inject constructor(
     private var cloudPollingJob: Job? = null
     private var cloudAuthJob: Job? = null
 
+    // Household profile management uses the existing synced kids parent PINs.
+    // This grant is intentionally in memory only and expires when the dialog / manage mode closes.
+    private var profileManagementAuthorized = false
+
+    private fun requestProfileManagementAccess(reason: String): Boolean {
+        if (profileManagementAuthorized) return true
+        val parent = _uiState.value.profiles.firstOrNull {
+            it.isKidsProfile && !it.parentPin.isNullOrBlank()
+        } ?: return true // First-run setup before any protected kids profile exists.
+        _uiState.value = _uiState.value.copy(
+            showPinDialog = true,
+            pinDialogMode = "verify",
+            pendingProfileForPin = parent,
+            pinContext = reason,
+            pinError = ""
+        )
+        return false
+    }
+
     init {
         loadProfiles()
         observeProfiles()
@@ -225,6 +244,7 @@ class ProfileViewModel @Inject constructor(
 
     fun selectProfile(profile: Profile) {
         if (_uiState.value.isSwitchingProfile) return
+        profileManagementAuthorized = false
 
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(
@@ -291,6 +311,7 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun switchProfile() {
+        profileManagementAuthorized = false
         // Clear all caches when leaving a profile to prevent data leakage
         traktRepository.clearAllProfileCaches()
         watchHistoryRepository.clearProfileCaches()
@@ -305,6 +326,8 @@ class ProfileViewModel @Inject constructor(
     // ========== Add Profile ==========
 
     fun showAddDialog() {
+        if (!requestProfileManagementAccess(PIN_CONTEXT_PARENT_MANAGE_ADD)) return
+        profileManagementAuthorized = true
         _uiState.value = _uiState.value.copy(
             showAddDialog = true,
             newProfileName = "",
@@ -321,6 +344,7 @@ class ProfileViewModel @Inject constructor(
 
     fun hideAddDialog() {
         _uiState.value = _uiState.value.copy(showAddDialog = false)
+        if (!_uiState.value.isManageMode) profileManagementAuthorized = false
     }
 
     fun setNewProfileName(name: String) {
@@ -375,6 +399,10 @@ class ProfileViewModel @Inject constructor(
     }
 
     fun createProfile() {
+        // Never create a new unrestricted profile without authorizing profile management.
+        if (!profileManagementAuthorized && _uiState.value.profiles.any {
+                it.isKidsProfile && !it.parentPin.isNullOrBlank()
+            }) return
         val state = _uiState.value
         if (state.newProfileName.isBlank()) return
         if (state.isKidsProfile && state.pendingParentPin == null) {
@@ -409,6 +437,7 @@ class ProfileViewModel @Inject constructor(
                 }
             }
             _uiState.value = _uiState.value.copy(showAddDialog = false, pendingParentPin = null)
+            if (!_uiState.value.isManageMode) profileManagementAuthorized = false
             showToast(context.getString(R.string.profile_created_success), ToastType.SUCCESS)
             runCatching { cloudSyncRepository.pushToCloud(force = true) }
         }
@@ -417,16 +446,22 @@ class ProfileViewModel @Inject constructor(
     // ========== Edit Profile ==========
 
     fun showEditDialog(profile: Profile) {
+        if (!profileManagementAuthorized && _uiState.value.profiles.any {
+                it.isKidsProfile && !it.parentPin.isNullOrBlank()
+            }) {
+            requestProfileManagementAccess(PIN_CONTEXT_PARENT_MANAGE_PROFILES)
+            return
+        }
         // A kids profile's restrictions belong to the parent: its parent PIN, not access to the
         // profile itself, opens the editor (where kids mode and the age limit can change).
-        if (profile.isKidsProfile && !profile.parentPin.isNullOrEmpty()) {
+        if (!profileManagementAuthorized && profile.isKidsProfile && !profile.parentPin.isNullOrEmpty()) {
             _uiState.value = _uiState.value.copy(
                 showPinDialog = true,
                 pinDialogMode = "verify",
                 pendingProfileForPin = profile,
                 pinContext = PIN_CONTEXT_PARENT_EDIT
             )
-        } else if (profile.isLocked && !profile.pin.isNullOrEmpty()) {
+        } else if (!profileManagementAuthorized && profile.isLocked && !profile.pin.isNullOrEmpty()) {
             _uiState.value = _uiState.value.copy(
                 showPinDialog = true,
                 pinDialogMode = "verify",
@@ -512,14 +547,27 @@ class ProfileViewModel @Inject constructor(
     // ========== Manage Mode ==========
 
     fun toggleManageMode() {
-        _uiState.value = _uiState.value.copy(isManageMode = !_uiState.value.isManageMode)
+        if (_uiState.value.isManageMode) {
+            exitManageMode()
+            return
+        }
+        if (!requestProfileManagementAccess(PIN_CONTEXT_PARENT_MANAGE_PROFILES)) return
+        profileManagementAuthorized = true
+        _uiState.value = _uiState.value.copy(isManageMode = true)
     }
 
     fun exitManageMode() {
+        profileManagementAuthorized = false
         _uiState.value = _uiState.value.copy(isManageMode = false)
     }
 
     fun deleteProfile(profile: Profile) {
+        if (!profileManagementAuthorized && _uiState.value.profiles.any {
+                it.isKidsProfile && !it.parentPin.isNullOrBlank()
+            }) {
+            requestProfileManagementAccess(PIN_CONTEXT_PARENT_MANAGE_PROFILES)
+            return
+        }
         if (profile.isKidsProfile && !profile.parentPin.isNullOrEmpty()) {
             _uiState.value = _uiState.value.copy(
                 showPinDialog = true,
@@ -592,10 +640,24 @@ class ProfileViewModel @Inject constructor(
         val profile = _uiState.value.pendingProfileForPin ?: return
         val context = _uiState.value.pinContext
         val expected = if (context.startsWith(PIN_CONTEXT_PARENT_PREFIX)) profile.parentPin else profile.pin
-        if (PinUtil.verifyPin(enteredPin, expected)) {
+        val isManagementGate = context == PIN_CONTEXT_PARENT_MANAGE_ADD || context == PIN_CONTEXT_PARENT_MANAGE_PROFILES
+        val valid = if (isManagementGate) {
+            _uiState.value.profiles.any {
+                it.isKidsProfile && PinUtil.verifyPin(enteredPin, it.parentPin)
+            }
+        } else PinUtil.verifyPin(enteredPin, expected)
+        if (valid) {
             hidePinDialog()
             // Handle PIN verification context
             when (context) {
+                PIN_CONTEXT_PARENT_MANAGE_ADD -> {
+                    profileManagementAuthorized = true
+                    showAddDialog()
+                }
+                PIN_CONTEXT_PARENT_MANAGE_PROFILES -> {
+                    profileManagementAuthorized = true
+                    _uiState.value = _uiState.value.copy(isManageMode = true)
+                }
                 "edit", PIN_CONTEXT_PARENT_EDIT -> {
                     // Open edit dialog for locked profile
                     _uiState.value = _uiState.value.copy(
@@ -1006,6 +1068,8 @@ class ProfileViewModel @Inject constructor(
         const val PIN_CONTEXT_PARENT_PREFIX = "parent_"
         const val PIN_CONTEXT_PARENT_EDIT = "parent_edit"
         const val PIN_CONTEXT_PARENT_DELETE = "parent_delete"
+        const val PIN_CONTEXT_PARENT_MANAGE_ADD = "parent_manage_add"
+        const val PIN_CONTEXT_PARENT_MANAGE_PROFILES = "parent_manage_profiles"
         const val PIN_CONTEXT_PARENT_SETUP_CREATE = "parent_setup_create"
         const val PIN_CONTEXT_PARENT_SETUP_EDIT = "parent_setup_edit"
     }
