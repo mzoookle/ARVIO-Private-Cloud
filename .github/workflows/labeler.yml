@@ -10,11 +10,11 @@ permissions:
 
 jobs:
   label:
-    name: Auto Label PR
-    runs-on: ubuntu-latest
-    steps:
-      - name: Apply labels based on changed paths
-        uses: actions/labeler@v5
-        with:
-          repo-token: "${{ secrets.GITHUB_TOKEN }}"
-          sync-labels: true
+#    name: Auto Label PR
+#    runs-on: ubuntu-latest
+#    steps:
+#      - name: Apply labels based on changed paths
+#        uses: actions/labeler@v5
+#        with:
+#          repo-token: "${{ secrets.GITHUB_TOKEN }}"
+#          sync-labels: true

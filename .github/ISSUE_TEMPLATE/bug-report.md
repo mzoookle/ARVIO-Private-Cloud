@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Create a report to help us improve ARVIO
+about: Create a report to help us improve ARVIO Private Cloud
 title: "[BUG]:"
 labels: 'type:bug'
 assignees: ''
@@ -8,7 +8,7 @@ assignees: ''
 ---
 
 ### Describe the Bug
-A clear and concise description of what the bug is.
+A clear and concise description of what the bug is, specifically on ARVIO Private Cloud. ARVIO specific errors should be directed to the upstream. 
 
 ### Steps to Reproduce
 1. Open ARVIO on `[Device / Platform]`
