@@ -1,14 +1,19 @@
 import { loadStored, saveStored } from "./storage";
 
-export const OPTIONAL_NAVIGATION_SECTIONS = ["search", "watchlist", "tv"] as const;
+export const OPTIONAL_NAVIGATION_SECTIONS = ["search", "watchlist", "tv", "news", "music"] as const;
 export type OptionalNavigationSection = typeof OPTIONAL_NAVIGATION_SECTIONS[number];
 
 export function normalizedHiddenNavigationSections(value: unknown): OptionalNavigationSection[] {
   return OPTIONAL_NAVIGATION_SECTIONS.filter((section) => Array.isArray(value) && value.includes(section));
 }
 
-export function navigationSectionVisible(section: string, hidden: unknown, isKids = false, allowKidsLiveTv = false): boolean {
-  return !normalizedHiddenNavigationSections(hidden).includes(section as OptionalNavigationSection) && !(isKids && !allowKidsLiveTv && section === "tv");
+export function navigationSectionVisible( section: string, hidden: unknown, isKids = false, allowKidsLiveTv = false): boolean {
+  return !normalizedHiddenNavigationSections(hidden)
+    .includes(section as OptionalNavigationSection)
+    && !(isKids && (
+      (section === "tv" && !allowKidsLiveTv) ||
+      section === "music"
+    ));
 }
 
 export function withNavigationSectionVisible(hidden: unknown, section: OptionalNavigationSection, visible: boolean): OptionalNavigationSection[] {

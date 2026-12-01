@@ -173,7 +173,8 @@ export function normalizeAddon(addon: unknown): InstalledAddon | null {
     name: typeof raw.name === "string" && raw.name ? raw.name : "Unnamed addon",
     version: typeof raw.version === "string" && raw.version ? raw.version : "1.0.0",
     manifestUrl,
-    description: raw.description ?? null,
+    // Android requires a non-null string; use normalized manifest data where available.
+    description: typeof raw.description === "string" ? raw.description : "",
     catalogs,
     resources,
     types: stringList(pick(raw.types, manifest?.types)),
