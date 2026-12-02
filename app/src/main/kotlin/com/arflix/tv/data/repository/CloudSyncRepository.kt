@@ -416,6 +416,7 @@ class CloudSyncRepository @Inject constructor(
         val torrServerBaseUrl: String? = null,
         val catalogueRowLayoutModes: Map<String, String> = emptyMap(),
         val streamSearchMode: String = StreamSearchMode.PARALLEL.id,
+        val homeSourcePreference: String? = null,
         val streamProvidersCustomOrder: String = "",
         val streamIntegrationsMacroOrder: String = "",
         val streamMacroEnabledMap: Map<String, Boolean> = emptyMap(),
@@ -890,6 +891,7 @@ class CloudSyncRepository @Inject constructor(
                         autoPlayMaxQuality = AutoplayLimits.normalizeQuality(prefs[autoPlayMaxQualityKeyFor(profile.id)]),
                         autoPlayMaxSizeGb = AutoplayLimits.normalizeSizeGb(prefs[autoPlayMaxSizeKeyFor(profile.id)] ?: 0),
                         streamSearchMode = streamCloudState.searchMode,
+                        homeSourcePreference = streamCloudState.homeSourcePreference,
                         streamProvidersCustomOrder = streamCloudState.customProviderOrder,
                         streamIntegrationsMacroOrder = streamCloudState.macroCategoryOrder,
                         streamMacroEnabledMap = streamCloudState.macroEnabledMap,
@@ -1929,6 +1931,7 @@ class CloudSyncRepository @Inject constructor(
                             profileId = profileId,
                             state = StreamIntegrationProfileCloudState(
                                 searchMode = state.streamSearchMode,
+                                homeSourcePreference = state.homeSourcePreference,
                                 customProviderOrder = state.streamProvidersCustomOrder,
                                 macroCategoryOrder = state.streamIntegrationsMacroOrder,
                                 macroEnabledMap = state.streamMacroEnabledMap,

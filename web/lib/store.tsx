@@ -67,9 +67,9 @@ export function AppProvider({
   useProfileSync({ ...core, refreshData });
   const { updateSettings } = useUpdateSettings(core);
   const { isWatched, markWatchedLocally } = useWatchState(core);
-  const { mergeStreams, appendVodSources, appendHomeServerSources, appendTelegramSources, openDetails, loadEpisodeStreams, closeDetails } = useDetailsSources(core);
+  const { findSources, mergeStreams, openDetails, loadEpisodeStreams, closeDetails } = useDetailsSources(core);
   const { playStream, advanceEpisode, prefetchNextEpisode, playTrailer, playChannel, recordChannelPlayback, playCatchup, closePlayer } =
-    usePlaybackActions({ ...core, mergeStreams, appendVodSources, appendHomeServerSources, appendTelegramSources });
+    usePlaybackActions({ ...core, findSources, mergeStreams });
   const { loadCatalogRow, installAddon, removeAddon, setAddonsState } = useAddonActions({ ...core, updateSettings });
   const { signIn, signOut } = useAccountActions({ ...core, refreshData });
   const {

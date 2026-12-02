@@ -103,7 +103,7 @@ function audioReason(stream: CompatStream): string | null {
 export function browserPlaysDolbyAudio() { const caps = getMediaCapabilities(); return caps.ac3 && caps.eac3; }
 export function canProviderTranscode(stream: CompatStream): boolean {
   const provider = parseDebridStream(stream.originalUrl ?? stream.url)?.provider;
-  return !!stream.homeServer || provider === "torbox" || provider === "realdebrid";
+  return (!!stream.homeServer && !stream.homeServer.directOnly) || provider === "torbox" || provider === "realdebrid";
 }
 export function videoDecodableForDevice(stream: CompatStream) { return !videoReason(stream); }
 export function audioDecodableForDevice(stream: CompatStream) {
@@ -154,6 +154,9 @@ export function streamPlayability(stream: CompatStream): StreamPlayability {
     if (canDirectPlayMkvStream(stream)) return { mode: "direct", reason: "" };
     if (canTryRemux(stream)) return { mode: "remux", reason: audio || "Repackage for browser playback" };
     return { mode: canProviderTranscode(stream) ? "transcode" : "external", reason: audio || "This browser cannot repackage this file" };
+  }
+  if (stream.homeServer?.directOnly && (!stream.media?.videoCodec || !stream.media?.audioCodec)) {
+    return { mode: "direct", reason: "Codec information unavailable; browser playback will be checked on selection." };
   }
   return { mode: "direct", reason: "" };
 }

@@ -470,6 +470,7 @@ data class SettingsUiState(
     val streamIntegrations: List<StreamIntegrationConfig> = emptyList(),
     val streamProviderItems: List<StreamProviderItem> = emptyList(),
     val streamSearchMode: StreamSearchMode = StreamSearchMode.PARALLEL,
+    val homeSourcePreference: String = "configured",
     val pluginsCount: Int = 0,
     val isTelegramConnected: Boolean = false,
     val telegramUserName: String? = null
@@ -1372,6 +1373,11 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             streamIntegrationRepository.observeProviderItems().collect { items ->
                 _uiState.value = _uiState.value.copy(streamProviderItems = items)
+            }
+        }
+        viewModelScope.launch {
+            streamIntegrationRepository.observeHomeSourcePreference().collect { value ->
+                _uiState.value = _uiState.value.copy(homeSourcePreference = value)
             }
         }
         viewModelScope.launch {
@@ -2836,6 +2842,16 @@ class SettingsViewModel @Inject constructor(
         if (!canManage("connections")) return
         viewModelScope.launch {
             streamIntegrationRepository.toggleProviderItem(id)
+            syncLocalStateToCloud(silent = true)
+        }
+    }
+
+    fun cycleHomeSourcePreference() {
+        if (!canManage("playback")) return
+        val options = listOf("configured", "local_only", "prefer_local", "equal")
+        val next = options[(options.indexOf(_uiState.value.homeSourcePreference) + 1) % options.size]
+        viewModelScope.launch {
+            streamIntegrationRepository.setHomeSourcePreference(next)
             syncLocalStateToCloud(silent = true)
         }
     }

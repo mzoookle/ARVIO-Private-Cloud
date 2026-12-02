@@ -9,6 +9,7 @@ import type { AppSettings, HomeServerConfig, StreamSource } from "./types";
 export type HomeServerPlaybackConfig = Pick<AppSettings, "homeServers"> | HomeServerConfig | HomeServerConfig[];
 export interface HomeServerPlaybackOptions {
   forceTranscode?: boolean;
+  directOnlyMethod?: "direct" | "remux";
   signal?: AbortSignal;
   /** Absolute title position in seconds. File playback still needs a client-side seek. */
   startTime?: number;
@@ -187,7 +188,7 @@ async function prepareJellyfin(stream: StreamSource, server: HomeServerConfig, c
     UserId: auth.userId, MediaSourceId: context.mediaSourceId, DeviceProfile: buildHomeServerDeviceProfile(caps, server.type === "emby" ? "emby" : "jellyfin"),
     StartTimeTicks: ticks(options.startTime), MaxStreamingBitrate: MAX_BITRATE, MaxAudioChannels: 2,
     IsPlayback: true, AutoOpenLiveStream: false, EnableDirectPlay: !options.forceTranscode,
-    EnableDirectStream: !options.forceTranscode, EnableTranscoding: canTranscode(caps),
+    EnableDirectStream: !options.forceTranscode, EnableTranscoding: !context.directOnly && canTranscode(caps),
     AllowVideoStreamCopy: !options.forceTranscode, AllowAudioStreamCopy: !options.forceTranscode,
     SubtitleStreamIndex: -1
   };
@@ -205,11 +206,20 @@ async function prepareJellyfin(stream: StreamSource, server: HomeServerConfig, c
     if (source.RequiresOpening) throw new Error("Opening live home-server streams is not supported by this player.");
     const media = jellyfinSourceMedia(source);
     const direct = !options.forceTranscode && directCompatible(media, caps) && jellyfinVideoCompatible(source, caps);
+    let browserRemux = false;
     let playMethod: PlayMethod;
     let playbackUrl: URL;
     let outputMedia = media;
     let transport: StreamSource["transport"] = "file";
-    if (direct && source.SupportsDirectPlay) {
+    // Direct-only servers report availability, not browser decoder support.
+    // Keep the exact negotiated version and let the client attempt playback.
+    if (context.directOnly && options.directOnlyMethod && !options.forceTranscode && source.SupportsDirectPlay === true && source.SupportsTranscoding === false && !source.TranscodingUrl) {
+      browserRemux = options.directOnlyMethod === "remux";
+      if (browserRemux && !caps.mse) throw new Error("This browser cannot repackage the selected file.");
+      playMethod = "DirectPlay";
+      playbackUrl = mediaUrl(server, source.DirectStreamUrl || `Videos/${encodeURIComponent(context.itemId)}/stream${media.container ? `.${media.container}` : ""}`, auth.token);
+      setParam(playbackUrl, "Static", "true");
+    } else if (direct && source.SupportsDirectPlay) {
       playMethod = "DirectPlay";
       playbackUrl = mediaUrl(server, source.DirectStreamUrl || `Videos/${encodeURIComponent(context.itemId)}/stream.${media.container}`, auth.token);
       if (!source.DirectStreamUrl) {
@@ -261,8 +271,8 @@ async function prepareJellyfin(stream: StreamSource, server: HomeServerConfig, c
     session.startOffset = transport === "hls" ? seconds(options.startTime) : 0;
     const prepared = {
       ...stream, url: playbackUrl.toString(), originalUrl: stream.originalUrl || stream.url,
-      transport, media: outputMedia, remux: false, transcoded: session.transcoding, playbackSession: session,
-      behaviorHints: { ...stream.behaviorHints, notWebReady: false, browserPlayable: true }
+      transport, media: outputMedia, remux: browserRemux, transcoded: session.transcoding, playbackSession: session,
+      behaviorHints: { ...stream.behaviorHints, notWebReady: false, browserPlayable: context.directOnly ? undefined : true }
     };
     return remember(prepared, { server, token: auth.token, deviceId, playMethod });
   } catch (error) {

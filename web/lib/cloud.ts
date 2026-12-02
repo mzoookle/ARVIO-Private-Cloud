@@ -525,6 +525,7 @@ function androidProfileSettings(settings: AppSettings) {
     showEpisodeRatings: settings.showEpisodeRatings,
     animeEpisodeStructuring: settings.animeEpisodeStructuring === "standard" ? "standard" : "broadcast",
     streamSearchMode: settings.streamSearchMode === "sequential" ? "sequential" : "parallel",
+    ...(settings.homeSourcePreference !== undefined ? { homeSourcePreference: settings.homeSourcePreference } : {}),
     // Optional on Android: only sent once chosen here, so the app keeps its own value otherwise.
     ...(settings.netflixHomeStyle !== undefined ? { netflixHomeStyle: settings.netflixHomeStyle } : {}),
     ...(settings.watchlistOnHome !== undefined ? { watchlistOnHome: settings.watchlistOnHome } : {}),
@@ -586,6 +587,7 @@ function settingsFromAndroidProfile(value: unknown): Partial<AppSettings> {
   if ("useForcedSubtitles" in state) partial.useForcedSubtitles = Boolean(state.useForcedSubtitles);
   if ("showEpisodeRatings" in state) partial.showEpisodeRatings = Boolean(state.showEpisodeRatings);
   if ("animeEpisodeStructuring" in state) partial.animeEpisodeStructuring = String(state.animeEpisodeStructuring).toLowerCase() === "standard" ? "standard" : "broadcast";
+  if (state.homeSourcePreference === "configured" || state.homeSourcePreference === "local_only" || state.homeSourcePreference === "prefer_local" || state.homeSourcePreference === "equal") partial.homeSourcePreference = state.homeSourcePreference;
   if ("streamSearchMode" in state) partial.streamSearchMode = String(state.streamSearchMode).toLowerCase() === "sequential" ? "sequential" : "parallel";
   if (typeof state.netflixHomeStyle === "boolean") partial.netflixHomeStyle = state.netflixHomeStyle;
   if (typeof state.watchlistOnHome === "boolean") partial.watchlistOnHome = state.watchlistOnHome;
@@ -948,6 +950,7 @@ export async function pullCloudPayload(auth: AuthClient, profileId?: string | nu
   // A prior Web profile may have written these to the account-level legacy blob.
   // Never let its disabled IDs leak into the next profile.
   delete legacySettings.showSourcesBeforePlay;
+  delete legacySettings.homeSourcePreference;
   delete legacySettings.disabledAddonIds;
   delete legacySettings.catalogueRowLayoutModes;
   delete legacySettings.androidPluginRepositories;
@@ -1020,6 +1023,7 @@ export async function pullCloudPayload(auth: AuthClient, profileId?: string | nu
       ...legacySettings,
       disabledAddonIds: enrichedAddons.filter(addon => addon.enabled === false).map(addon => addon.id),
       // Explicitly unset, so a profile without them never keeps the previous profile's values.
+      homeSourcePreference: "configured",
       streamProvidersCustomOrder: undefined,
       streamIntegrationsMacroOrder: undefined,
       streamMacroEnabledMap: undefined,

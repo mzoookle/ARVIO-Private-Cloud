@@ -4,7 +4,7 @@ import { compareForBrowser } from './sourceRank';
 import { unreliableSourceCheck } from './sourceReliability';
 import type { StreamSource } from './types';
 /** Browser compatibility takes precedence over file size and resolution. */
-export function browserAutoplayCandidates(streams: StreamSource[], excluded = new Set<string>()) {
+export function browserAutoplayCandidates(streams: StreamSource[], excluded = new Set<string>(), preferLocal = false) {
   const seen = new Set<string>();
   const unreliable = unreliableSourceCheck();
   return streams.filter(s => {
@@ -14,6 +14,6 @@ export function browserAutoplayCandidates(streams: StreamSource[], excluded = ne
   })
     // Families that keep failing on this device go last (see sourceReliability).
     .map((stream) => ({ stream, unreliable: unreliable(stream) ? 1 : 0 }))
-    .sort((a, b) => (a.unreliable - b.unreliable) || compareForBrowser(a.stream, b.stream))
+    .sort((a, b) => (a.unreliable - b.unreliable) || (preferLocal ? Number(!a.stream.homeServer) - Number(!b.stream.homeServer) : 0) || compareForBrowser(a.stream, b.stream))
     .map((entry) => entry.stream);
 }

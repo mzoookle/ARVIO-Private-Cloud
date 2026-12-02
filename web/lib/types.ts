@@ -232,7 +232,7 @@ export interface SubtitleTrack {
 export interface StreamSource {
   transport?: "file" | "hls" | "dash" | "mpegts";
   media?: { container?: string; videoCodec?: string; audioCodec?: string; hdr?: string };
-  homeServer?: { serverId: string; itemId: string; mediaSourceId?: string; mediaIndex?: number; partIndex?: number };
+  homeServer?: { serverId: string; itemId: string; mediaSourceId?: string; mediaIndex?: number; partIndex?: number; directOnly?: boolean };
   playbackSession?: { serverId: string; itemId: string; sessionId: string; mediaSourceId?: string; transcoding: boolean; startOffset?: number };
   autoSelect?: boolean;
   resumePositionSeconds?: number;
@@ -532,6 +532,7 @@ export interface AppSettings {
   autoPlayMaxSizeGb?: number;
   /** Android/TV: search sources from all integrations at once or one after another. */
   streamSearchMode: "parallel" | "sequential";
+  homeSourcePreference?: "configured" | "local_only" | "prefer_local" | "equal";
   volumeBoostDb: number;
   includeSpecials: boolean;
   qualityFilterPreset: "off" | "1080p-plus" | "1080p-only" | "720p-plus" | "custom";

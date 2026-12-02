@@ -12,6 +12,11 @@ export async function prepareBrowserStream(stream: StreamSource, settings: AppSe
   const check = () => { if (options.signal?.aborted) throw new DOMException("Playback cancelled", "AbortError"); };
   check();
   if (!stream.url) throw new Error("This source has no playback URL");
+  if (stream.homeServer?.directOnly) {
+    const plan = playbackPlan(stream);
+    if (options.forceTranscode || plan.route !== "here" || plan.method === "transcode") throw new Error(plan.detail || "This server only serves original files. Use an external player.");
+    return prepareHomeServerPlayback(stream, settings, { directOnlyMethod: options.forceRemux || plan.method === "remux" ? "remux" : "direct", signal: options.signal });
+  }
   if (stream.homeServer) {
     return prepareHomeServerPlayback(stream, settings, { forceTranscode: options.forceTranscode || options.forceRemux, signal: options.signal });
   }

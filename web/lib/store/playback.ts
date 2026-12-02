@@ -6,7 +6,6 @@ import { needsAudioConversion } from "../autoplayVerify";
 import { isPreferredAutoplaySource, loadAutoplayPreference, orderByPreference } from "../autoplaySelection";
 import { recordBrowserPlaybackFailure, playbackPlan } from "../streamCompatibility";
 import { useCallback, useRef } from "react";
-import { getStreamsProgressive } from "../addons";
 import { isDisabledTelegramSource, TELEGRAM_DISABLED_MESSAGE } from "../config";
 import { cachedDebridDirectUrl, parseDebridStream } from "../debrid";
 import { createPendingExternalPlayback } from "../externalPlayback";
@@ -26,8 +25,8 @@ import { getPriorityConfig } from "./settings";
 import type { useDetailsSources } from "./details";
 import type { StoreCore } from "./core";
 
-export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof useDetailsSources>, "appendHomeServerSources" | "appendTelegramSources" | "appendVodSources" | "mergeStreams">) {
-  const { activeProfile, activeProfileIdRef, activeProfileRef, addonsRef, appendHomeServerSources, appendTelegramSources, appendVodSources, busyRef, mergeStreams, ownedPlayback, playbackGeneration, playbackPreparation, selected, selectedEpisode, setActiveChannel, setActiveStream, setSelected, setSelectedEpisode, setSettings, setStreams, setToast, settingsRef, sourceGeneration, stopOwnedPlayback, streamsRef } = store;
+export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof useDetailsSources>, "findSources" | "mergeStreams">) {
+  const { activeProfile, activeProfileIdRef, activeProfileRef, findSources, busyRef, mergeStreams, ownedPlayback, playbackGeneration, playbackPreparation, selected, selectedEpisode, setActiveChannel, setActiveStream, setSelected, setSelectedEpisode, setSettings, setStreams, setToast, settingsRef, sourceGeneration, stopOwnedPlayback, streamsRef } = store;
   const playStream = useCallback((stream: StreamSource, options: { forceTranscode?: boolean; forceRemux?: boolean; forceBrowser?: boolean } = {}) => {
     if (isDisabledTelegramSource(stream)) {
       setToast(TELEGRAM_DISABLED_MESSAGE);
@@ -136,7 +135,7 @@ export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof use
           if (!isCurrent() || controller.signal.aborted) return;
           if (!initial.autoSelect) { setToast(error instanceof Error ? error.message : "Could not prepare this source."); return; }
           recordBrowserPlaybackFailure(candidate, "This source could not start in this browser", true);
-          candidate = browserAutoplayCandidates(streamsRef.current, attempted)[0];
+          candidate = browserAutoplayCandidates(streamsRef.current, attempted, settingsRef.current.homeSourcePreference === "prefer_local")[0];
           // Progressive providers may still be returning sources when the first
           // URL fails. Give that in-flight discovery a bounded chance to finish.
           const waitUntil = Date.now() + 20000;
@@ -146,7 +145,7 @@ export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof use
               const waitTimer = window.setTimeout(done, 250);
               controller.signal.addEventListener("abort", done, { once: true });
             });
-            candidate = browserAutoplayCandidates(streamsRef.current, attempted)[0];
+            candidate = browserAutoplayCandidates(streamsRef.current, attempted, settingsRef.current.homeSourcePreference === "prefer_local")[0];
           }
           if (candidate) {
             candidate = { ...candidate, autoSelect: true, resumePositionSeconds: initial.resumePositionSeconds };
@@ -178,7 +177,7 @@ export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof use
     return { item: selected, next: { season: next.seasonNumber, episode: next.episodeNumber }, episode };
   }, [selected, selectedEpisode]);
   const startNextSearch = useCallback((item: MediaItem, season: number, episode: number): NextSearch => {
-    const key = `${item.mediaType}:${item.id}:${season}:${episode}`;
+    const key = `${activeProfileIdRef.current}:${settingsRef.current.homeSourcePreference}:${settingsRef.current.streamSearchMode}:${item.mediaType}:${item.id}:${season}:${episode}`;
     const current = nextSearchRef.current;
     // A search older than ten minutes may hold expired links: search again.
     if (current?.key === key && Date.now() - current.at < 10 * 60_000) return current;
@@ -187,16 +186,10 @@ export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof use
       for (const row of rows) search.rows.set(`${row.addonId ?? row.addonName ?? ""}|${row.url}`, row);
       search.listeners.forEach((listener) => listener(rows));
     };
-    // All source types participate; one unavailable provider does not hold up another.
-    search.done = Promise.allSettled([
-      getStreamsProgressive(addonsRef.current, item, season, episode, add).then(add),
-      appendHomeServerSources(item, season, episode).then(add),
-      appendVodSources(item, season, episode).then(add),
-      appendTelegramSources(item, season, episode).then(add)
-    ]).then(() => undefined);
+    search.done = findSources(item, season, episode, sourceGeneration.current, add, false).then(add).catch(() => undefined);
     nextSearchRef.current = search;
     return search;
-  }, [appendHomeServerSources, appendVodSources, appendTelegramSources]);
+  }, [findSources]);
   /** Called when Up next appears: look the next episode's sources up ahead of time. */
   const prefetchNextEpisode = useCallback(async () => {
     try {
@@ -222,7 +215,8 @@ export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof use
       // Same bounded preference as the details Play button: a debrid source or
       // the addon that last played on this device gets a short window to
       // arrive before the fastest addon's first row wins by default.
-      const preference = loadAutoplayPreference();
+      const preferLocal = settingsRef.current.homeSourcePreference === "prefer_local";
+      const preference = preferLocal ? {} : loadAutoplayPreference();
       // Addon updates are cumulative snapshots while home-server, VOD and
       // Telegram results arrive once each: keep one entry per source.
       const arrived = new Map<string, StreamSource>();
@@ -230,8 +224,8 @@ export function usePlaybackActions(store: StoreCore & Pick<ReturnType<typeof use
       const choose = (rows: StreamSource[]) => {
         if (!isCurrent() || started) return;
         for (const row of rows) arrived.set(`${row.addonId ?? row.addonName ?? ""}|${row.url}`, row);
-        const candidates = orderByPreference(browserAutoplayCandidates([...arrived.values()]), preference, (row) => String(browserPlaybackTier(row)));
-        if (!settled && !candidates.some((row) => isPreferredAutoplaySource(row, preference, (entry) => Boolean(parseDebridStream(entry.originalUrl ?? entry.url))))) return;
+        const candidates = orderByPreference(browserAutoplayCandidates([...arrived.values()], new Set<string>(), preferLocal), preference, (row) => String(browserPlaybackTier(row)));
+        if (!settled && !(preferLocal && candidates.some(row => row.homeServer)) && !candidates.some((row) => isPreferredAutoplaySource(row, preference, (entry) => Boolean(parseDebridStream(entry.originalUrl ?? entry.url))))) return;
         const candidate = candidates[0];
         if (!candidate) return;
         started = true;

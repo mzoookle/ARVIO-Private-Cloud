@@ -636,3 +636,41 @@ test('Jellyfin 12 artwork and catalog media carry modern API keys', async () => 
     assert.equal(new URL(value).searchParams.get('ApiKey'), jf.token);
   }
 });
+
+test('Local Media ID matching discovers each original filename and container even without codecs', async () => {
+  const versions = [
+    { Id: 'mp4', Name: 'Local Fixture.mp4', Container: 'mp4', SupportsDirectPlay: true, SupportsTranscoding: false, MediaStreams: [], DirectStreamUrl: '/Videos/movie/stream?MediaSourceId=mp4&Static=true' },
+    { Id: 'mkv', Name: 'Local Fixture 4K.mkv', SupportsDirectPlay: true, SupportsTranscoding: false, MediaStreams: [], DirectStreamUrl: '/Videos/movie/stream?MediaSourceId=mkv&Static=true' }
+  ];
+  const h = harness(({url}) => {
+    if (url.pathname.endsWith('/PlaybackInfo')) return { PlaySessionId: 'movie', MediaSources: versions };
+    return { Items: url.searchParams.get('AnyProviderIdEquals') === 'Tmdb.123' ? [{ Id: 'movie', Name: 'Local Fixture', ProviderIds: { Tmdb: '123' }, MediaSources: versions }] : [] };
+  });
+  const results = await h.homeserver.resolveHomeServerMovieSources([jf], { title: 'Different title', tmdbId: 123 });
+  assert.equal(results.length, 2);
+  for (const result of results) {
+    const format = result.homeServer.mediaSourceId;
+    assert.equal(result.homeServer.directOnly, true);
+    assert.equal(result.media.container, format);
+    assert.equal(result.media.videoCodec, undefined);
+    assert.match(result.behaviorHints.filename, new RegExp(`\\.${format}$`));
+    const played = await h.prepareHomeServerPlayback(result, jf, { directOnlyMethod: format === 'mkv' ? 'remux' : 'direct' });
+    assert.equal(played.remux, format === 'mkv');
+    assert.equal(played.transcoded, false);
+    assert.equal(played.behaviorHints.browserPlayable, undefined);
+    assert.equal(new URL(played.url).searchParams.get('MediaSourceId'), format);
+    assert.equal(new URL(played.url).searchParams.get('Static'), 'true');
+  }
+});
+
+test('Local Media episode lookup retains the exact season and episode versions', async () => {
+  const h = harness(({url}) => {
+    if (url.pathname.endsWith('/PlaybackInfo')) return { MediaSources: [{ Id: 'local', Name: 'Episode.mkv', Container: 'mkv', SupportsDirectPlay: true, SupportsTranscoding: false }] };
+    if (url.pathname.endsWith('/Episodes')) return { Items: [{ Id: 'wrong', IndexNumber: 1, ParentIndexNumber: 1 }, { Id: 'right', Name: 'Episode', IndexNumber: 2, ParentIndexNumber: 1 }] };
+    return { Items: url.searchParams.get('AnyProviderIdEquals') === 'Tmdb.234' ? [{ Id: 'series', Name: 'Alternate title', ProviderIds: { Tmdb: '234' } }] : [] };
+  });
+  const results = await h.homeserver.resolveHomeServerEpisodeSources([jf], { title: 'Fixture', tmdbId: 234 }, 1, 2);
+  assert.equal(results.length, 1);
+  assert.equal(results[0].homeServer.itemId, 'right');
+  assert.equal(results[0].media.container, 'mkv');
+});

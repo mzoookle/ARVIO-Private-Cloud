@@ -344,6 +344,7 @@ internal const val BILINGUAL_SUBTITLES_ROW = 74
 /** Private Cloud settings must not collide with upstream 2.5 News rows (61–63). */
 internal const val AUTO_PLAY_SOURCE_TIMEOUT_ROW = 75
 internal const val SHOW_SOURCES_BEFORE_PLAY_ROW = 76
+internal const val HOME_SOURCE_PREFERENCE_ROW = 78
 internal const val AUDIO_EFFECT_COMPATIBILITY_ROW = 77
 
 private val tvGeneralSectionIds = setOf(
@@ -421,7 +422,7 @@ internal fun tvGeneralRowsForSection(section: String): List<Int> {
             (if (BuildConfig.AUDIO_SYNC_AVAILABLE) listOf(48) else emptyList()) +
             listOf(39, 9, 45, BILINGUAL_SUBTITLES_ROW)
         "ai_subtitles" -> listOf(28, 29, 30, 31, 32, 33) + LIVE_AI_SUBS_ROWS
-        "playback" -> listOf(10, 11, SHOW_SOURCES_BEFORE_PLAY_ROW, AUTO_SOURCE_FAILOVER_ROW, EXTERNAL_PLAYER_ROW,
+        "playback" -> listOf(10, 11, SHOW_SOURCES_BEFORE_PLAY_ROW, HOME_SOURCE_PREFERENCE_ROW, AUTO_SOURCE_FAILOVER_ROW, EXTERNAL_PLAYER_ROW,
             12, 43, 44, AUTO_PLAY_SOURCE_TIMEOUT_ROW, 55) +
             (if (com.arflix.tv.ui.screens.player.preview.SEEK_THUMBNAILS_AVAILABLE) listOf(SEEK_THUMBNAILS_ROW) else emptyList()) +
             listOf(13, 14, 34, 37, 16, 15, 40, 27, AUDIO_EFFECT_COMPATIBILITY_ROW,
@@ -1616,6 +1617,7 @@ fun SettingsScreen(
                                                 BILINGUAL_SUBTITLES_ROW -> showBilingualSettingsDialog = true
                                                 10 -> viewModel.setAutoPlayNext(!uiState.autoPlayNext)
                                                 11 -> viewModel.setAutoPlaySingleSource(!uiState.autoPlaySingleSource)
+                                                HOME_SOURCE_PREFERENCE_ROW -> viewModel.cycleHomeSourcePreference()
                                                 SHOW_SOURCES_BEFORE_PLAY_ROW -> viewModel.setShowSourcesBeforePlay(!uiState.showSourcesBeforePlay)
                                                 12 -> viewModel.cycleAutoPlayMinQuality()
                                                 43 -> viewModel.cycleAutoPlayMaxQuality()
@@ -2285,6 +2287,8 @@ fun SettingsScreen(
                             autoPlayNext = uiState.autoPlayNext,
                             autoPlaySingleSource = uiState.autoPlaySingleSource,
                             showSourcesBeforePlay = uiState.showSourcesBeforePlay,
+                            homeSourcePreference = uiState.homeSourcePreference,
+                            onHomeSourcePreferenceClick = { viewModel.cycleHomeSourcePreference() },
                             autoPlayMinQuality = uiState.autoPlayMinQuality,
                             autoPlaySourceTimeout = uiState.autoPlaySourceTimeout,
                             autoPlayMaxQuality = uiState.autoPlayMaxQuality,
@@ -5654,6 +5658,14 @@ private fun MobileSettingsSubPage(
                         onClick = { viewModel.setShowSourcesBeforePlay(!uiState.showSourcesBeforePlay) }
                     )
                     MobileSettingsRow(
+                        icon = Icons.Default.List,
+                        title = stringResource(R.string.home_source_preference),
+                        subtitle = stringResource(R.string.home_source_preference_desc),
+                        value = stringResource(homeSourcePreferenceLabel(uiState.homeSourcePreference)),
+                        isFocused = false,
+                        onClick = { viewModel.cycleHomeSourcePreference() }
+                    )
+                    MobileSettingsRow(
                         icon = Icons.Default.HighQuality,
                         title = stringResource(R.string.auto_play_min_quality),
                         value = uiState.autoPlayMinQuality,
@@ -7337,6 +7349,13 @@ private fun navigationVisibilityTitle(section: String): String = stringResource(
     else -> R.string.navigation_show_tv
 })
 
+private fun homeSourcePreferenceLabel(value: String): Int = when (value) {
+    "local_only" -> R.string.home_source_local_only
+    "prefer_local" -> R.string.home_source_prefer_local
+    "equal" -> R.string.home_source_equal
+    else -> R.string.home_source_configured
+}
+
 @Composable
 private fun TvGeneralSettingsRows(
     section: String,
@@ -7350,6 +7369,8 @@ private fun TvGeneralSettingsRows(
     autoPlayNext: Boolean,
     autoPlaySingleSource: Boolean,
     showSourcesBeforePlay: Boolean,
+    homeSourcePreference: String,
+    onHomeSourcePreferenceClick: () -> Unit,
     autoPlayMinQuality: String,
     autoPlaySourceTimeout: String = "Fast (2s)",
     autoPlayMaxQuality: String,
@@ -7582,6 +7603,7 @@ private fun TvGeneralSettingsRows(
                 )
                 10 -> SettingsToggleRow(stringResource(R.string.auto_play_next_title), stringResource(R.string.auto_play_desc), autoPlayNext, focusedIndex == localIndex, onAutoPlayToggle, Modifier.settingsFocusSlot(localIndex))
                 11 -> SettingsToggleRow(stringResource(R.string.autoplay), stringResource(R.string.autoplay_desc), autoPlaySingleSource, focusedIndex == localIndex, onAutoPlaySingleSourceToggle, Modifier.settingsFocusSlot(localIndex))
+                HOME_SOURCE_PREFERENCE_ROW -> SettingsRow(Icons.Default.List, stringResource(R.string.home_source_preference), stringResource(R.string.home_source_preference_desc), stringResource(homeSourcePreferenceLabel(homeSourcePreference)), focusedIndex == localIndex, onHomeSourcePreferenceClick, Modifier.settingsFocusSlot(localIndex))
                 SHOW_SOURCES_BEFORE_PLAY_ROW -> SettingsToggleRow(stringResource(R.string.show_sources_before_play), stringResource(R.string.show_sources_before_play_desc), showSourcesBeforePlay, focusedIndex == localIndex, onShowSourcesBeforePlayToggle, Modifier.settingsFocusSlot(localIndex))
                 12 -> SettingsRow(Icons.Default.HighQuality, stringResource(R.string.auto_play_min_quality), stringResource(R.string.auto_play_quality_desc), autoPlayMinQuality, focusedIndex == localIndex, onAutoPlayMinQualityClick, Modifier.settingsFocusSlot(localIndex))
                 43 -> SettingsRow(Icons.Default.HighQuality, stringResource(R.string.auto_play_max_quality), "", autoPlayMaxQuality, focusedIndex == localIndex, onAutoPlayMaxQualityClick, Modifier.settingsFocusSlot(localIndex))

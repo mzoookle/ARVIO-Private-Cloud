@@ -406,6 +406,7 @@ class PlayerViewModel @Inject constructor(
     private var currentPreferredSourceName: String? = null
     private var currentPreferredBingeGroup: String? = null
     private var currentAddonOrderedIds: List<String> = emptyList()
+    private var currentHomeSourcePreference = "configured"
     private var currentInstalledAddons: List<Addon> = emptyList()
     private var currentIsLiveStreamPlayback: Boolean = false
     private var autoPlayMinimumQuality: Int = 0
@@ -1201,7 +1202,8 @@ class PlayerViewModel @Inject constructor(
             val installedAddons = streamRepository.installedAddons.first()
             currentInstalledAddons = installedAddons
             val orderedAddonIds = streamIntegrationRepository.getUnifiedSourceOrderedIds().first()
-            currentAddonOrderedIds = orderedAddonIds
+            currentHomeSourcePreference = streamIntegrationRepository.getHomeSourcePreference()
+            currentAddonOrderedIds = if (currentHomeSourcePreference == "prefer_local") orderedAddonIds.sortedBy { if (it.startsWith("home_server")) 0 else 1 } else orderedAddonIds
             val preferredSub = prefs[defaultSubtitleKey()]?.trim().orEmpty()
                 .let { if (isSubtitleDisabledPreference(it)) "" else it }
             val secondarySub = prefs[secondarySubtitleKey()]?.trim().orEmpty()
@@ -1616,7 +1618,18 @@ class PlayerViewModel @Inject constructor(
                 }
                 // Start VOD append in background - single fast attempt, no retries blocking UI
                 val searchMode = streamIntegrationRepository.getSearchMode()
-                val isSequential = searchMode == StreamSearchMode.SEQUENTIAL
+                val homeEnabled = !isYouTubeVideo() && streamIntegrationRepository.isIntegrationEnabled(StreamIntegrationType.HOME_SERVER) && streamRepository.hasHomeServerConnections()
+                val localOnlySources = if (homeEnabled && currentHomeSourcePreference == "local_only") {
+                    val lookupTitle = currentItemTitle.ifBlank { currentTitle }
+                    val found = if (mediaType == MediaType.MOVIE) {
+                        streamRepository.resolveMovieHomeServerSources(imdbId, lookupTitle, null, currentMediaId, 20_000L)
+                    } else {
+                        streamRepository.resolveEpisodeHomeServerSources(imdbId, seasonNumber ?: 1, episodeNumber ?: 1, lookupTitle, currentMediaId, currentTvdbId, 20_000L)
+                    }
+                    streamRepository.applyQualityRegexFilters(found).filter { !it.url.isNullOrBlank() && !it.url.orEmpty().startsWith("magnet:", ignoreCase = true) }
+                } else emptyList()
+                val isSequential = localOnlySources.isNotEmpty() || (searchMode == StreamSearchMode.SEQUENTIAL &&
+                    !(homeEnabled && (currentHomeSourcePreference == "prefer_local" || currentHomeSourcePreference == "equal")))
 
                 if (!isSequential) {
                     homeServerAppendJob?.cancel()
@@ -1677,7 +1690,8 @@ class PlayerViewModel @Inject constructor(
                     var index = 0
                     val sequentialCandidates = SequentialStreamCandidates(autoPlayMinimumQuality, autoPlayLimits)
 
-                    for (providerItem in providers) {
+                    if (localOnlySources.isNotEmpty()) sequentialCandidates.accept(localOnlySources)
+                    for (providerItem in if (localOnlySources.isNotEmpty()) emptyList() else providers) {
                         index++
                         val progressFraction = (index.toFloat() / total.toFloat()).coerceIn(0f, 0.99f)
                         _uiState.value = _uiState.value.copy(
@@ -2047,7 +2061,7 @@ class PlayerViewModel @Inject constructor(
 
                     val elapsedMs = System.currentTimeMillis() - collectionStartMs
                     val hasHomeServerStream = mergedStreams.any { it.addonId == HomeServerRepository.ADDON_ID }
-                    val homeServerReadyForAutoplay = !hasHomeServerConnections ||
+                    val homeServerReadyForAutoplay = currentHomeSourcePreference == "equal" || !hasHomeServerConnections ||
                         hasHomeServerStream ||
                         elapsedMs >= HOME_SERVER_AUTOPLAY_WAIT_MS
                     val hasCachedReadyStream = mergedStreams.any { stream ->
@@ -2067,7 +2081,7 @@ class PlayerViewModel @Inject constructor(
                             delay(AUTOPLAY_QUALITY_WINDOW_MS)
                             if (!autoplaySelected) {
                                 var snapshot = lastMergedStreams.ifEmpty { mergedStreams }
-                                if (hasHomeServerConnections &&
+                                if (currentHomeSourcePreference != "equal" && hasHomeServerConnections &&
                                     snapshot.none { it.addonId == HomeServerRepository.ADDON_ID }
                                 ) {
                                     val remainingMs = HOME_SERVER_AUTOPLAY_WAIT_MS - (System.currentTimeMillis() - collectionStartMs)
@@ -2134,7 +2148,7 @@ class PlayerViewModel @Inject constructor(
                     recentSourceGate.release()
                 }
                 if (!autoplaySelected && lastMergedStreams.isNotEmpty()) {
-                    if (hasHomeServerConnections &&
+                    if (currentHomeSourcePreference != "equal" && hasHomeServerConnections &&
                         lastMergedStreams.none { it.addonId == HomeServerRepository.ADDON_ID }
                     ) {
                         val remainingMs = HOME_SERVER_AUTOPLAY_WAIT_MS - (System.currentTimeMillis() - collectionStartMs)
@@ -3020,6 +3034,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun addonOrderIndex(stream: StreamSource): Int {
+        if (currentHomeSourcePreference == "prefer_local" && stream.addonId == HomeServerRepository.ADDON_ID) return -1
         if (currentAddonOrderedIds.isEmpty()) return Int.MAX_VALUE
         val tabId = if (stream.addonId == HomeServerRepository.ADDON_ID) {
             val baseName = stream.addonName.split(" - ").firstOrNull()?.trim().orEmpty()
@@ -9018,6 +9033,7 @@ class PlayerViewModel @Inject constructor(
         playbackUrl: String
     ) {
         try {
+            if (currentHomeSourcePreference == "local_only" && _uiState.value.selectedStream?.addonId == HomeServerRepository.ADDON_ID) return
             val cachedImdbId = currentImdbId ?: mediaRepository.getCachedImdbId(mediaType, mediaId)
             val imdbId = when {
                 !providedImdbId.isNullOrBlank() -> providedImdbId

@@ -2285,4 +2285,10 @@
     <string name="iptv_source_unreachable_many">These sources could not be reached: %1$s. Their channels are missing until they answer again.</string>
     <string name="settings_label_backup_urls">Backup URLs (optional, one per line)</string>
     <string name="live_diag_switching_server">Switching to backup server</string>
+    <string name="home_source_preference">Home server source preference</string>
+    <string name="home_source_preference_desc">Choose whether to combine home server files with other sources.</string>
+    <string name="home_source_local_only">Local only when available</string>
+    <string name="home_source_prefer_local">Prefer local sources</string>
+    <string name="home_source_equal">Treat all sources equally</string>
+    <string name="home_source_configured">Follow search mode</string>
 </resources>

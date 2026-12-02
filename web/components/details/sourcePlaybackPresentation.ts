@@ -28,7 +28,7 @@ export const SOURCE_TIER_LABELS: Record<SourceTier, string> = {
 };
 
 export function sourcePlaybackPresentation(
-  stream: Pick<StreamSource, "url">,
+  stream: Pick<StreamSource, "url" | "homeServer" | "media">,
   plan: Pick<PlaybackPlan, "route" | "method" | "detail">,
   uncached: boolean
 ): SourcePlaybackPresentation {
@@ -69,7 +69,7 @@ export function sourcePlaybackPresentation(
   return {
     tier: "here",
     state: "likely",
-    label: SOURCE_TIER_LABELS.here,
+    label: stream.homeServer?.directOnly && (!stream.media?.videoCodec || !stream.media?.audioCodec) ? "Try in browser" : SOURCE_TIER_LABELS.here,
     detail: detail(""),
     className: "is-here",
     canTryBrowser: !uncached
@@ -109,6 +109,7 @@ export function sourceBadges(stream: StreamSource, info: { debrid: boolean; unca
   const text = `${stream.source} ${stream.description ?? ""} ${stream.size ?? ""} ${stream.behaviorHints?.filename ?? ""}`.toLowerCase();
   const badges: SourceBadge[] = [];
   const quality = sourceQuality(stream) || stream.quality || "";
+  if (stream.homeServer && stream.media?.container) badges.push({ label: stream.media.container.toUpperCase() });
   if (quality) badges.push({ label: quality, tone: quality === "4K" || quality === "8K" ? "gold" : "" });
   if (text.includes("dolby vision") || /\b(?:dv|dovi)\b/.test(text)) badges.push({ label: "DV" });
   if (/hdr10\+|hdr10plus/.test(text)) badges.push({ label: "HDR10+" });

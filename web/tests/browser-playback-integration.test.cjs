@@ -1377,7 +1377,17 @@ function autoplayPreferenceGlobals(preference = {}) {
 // advanceEpisode shares the next-episode lookup and search with the Up next
 // prefetch (resolveNextEpisode / startNextSearch): extract them with the same globals.
 function withNextEpisodeHelpers(globals) {
-  const scope = { ...globals, nextSearchRef: { current: null } };
+  const scope = { ...globals, nextSearchRef: { current: null },
+    findSources: async (item, season, episode, _generation, publish) => {
+      const batches = await Promise.all([
+        globals.getStreamsProgressive(globals.addonsRef.current, item, season, episode, publish),
+        ...[globals.appendHomeServerSources, globals.appendVodSources, globals.appendTelegramSources].map(async lookup => {
+          const rows = await lookup(item, season, episode); publish(rows); return rows;
+        })
+      ]);
+      return batches.flat();
+    }
+  };
   const pick = (name) => extracted('lib/store.tsx', (node) => ts.isVariableDeclaration(node)
     && node.name.getText() === name && ts.isCallExpression(node.initializer)
     ? node.initializer.arguments[0] : undefined, scope);

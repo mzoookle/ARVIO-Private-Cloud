@@ -2469,7 +2469,9 @@ class DetailsViewModel @Inject constructor(
                     else -> null
                 }
 
-                val unifiedOrderedIds = streamIntegrationRepository.getUnifiedSourceOrderedIds().first()
+                val homePreference = streamIntegrationRepository.getHomeSourcePreference()
+                val orderedIds = streamIntegrationRepository.getUnifiedSourceOrderedIds().first()
+                val unifiedOrderedIds = if (homePreference == "prefer_local") orderedIds.sortedBy { if (it.startsWith("home_server")) 0 else 1 } else orderedIds
                 if (!isCurrentRequest()) return@launch
                 _uiState.value = _uiState.value.copy(
                     isLoadingStreams = true,
@@ -2551,7 +2553,23 @@ class DetailsViewModel @Inject constructor(
                 // In Sequential mode, the details/source picker must use the SAME
                 // provider priority as player autoplay. Do not launch the independent
                 // IPTV/home-server jobs or the parallel Stremio aggregator below.
-                if (!isYouTubeVideo && streamIntegrationRepository.getSearchMode() == StreamSearchMode.SEQUENTIAL) {
+                if (hasHomeServerConnections && homePreference == "local_only") {
+                    val local = if (requestMediaType == MediaType.MOVIE) {
+                        streamRepository.resolveMovieHomeServerSources(resolvedImdbId, item?.title.orEmpty(), item?.year?.toIntOrNull(), requestMediaId, 20_000L)
+                    } else {
+                        streamRepository.resolveEpisodeHomeServerSources(resolvedImdbId, canonicalSeason ?: 1, canonicalEpisode ?: 1, item?.title.orEmpty(), requestMediaId, _uiState.value.tvdbId, 20_000L)
+                    }
+                    if (!isCurrentRequest()) return@launch
+                    val playable = streamRepository.applyQualityRegexFilters(local).filter { !it.url.isNullOrBlank() && !it.url.orEmpty().startsWith("magnet:", ignoreCase = true) }
+                    if (playable.isNotEmpty()) {
+                        val finalStreams = sortPlayableStreamsFirst(playable.distinctBy(::providerScopedStreamIdentity))
+                        _uiState.value = _uiState.value.copy(streams = finalStreams, isLoadingStreams = false, hasStreamingAddons = true)
+                        prewarmVisibleStreams(finalStreams)
+                        return@launch
+                    }
+                }
+                if (!isYouTubeVideo && streamIntegrationRepository.getSearchMode() == StreamSearchMode.SEQUENTIAL &&
+                    !(hasHomeServerConnections && (homePreference == "prefer_local" || homePreference == "equal"))) {
                     val providers = streamIntegrationRepository.observeProviderItems().first()
                         .filter { it.isEnabled }
                     val installed = streamRepository.installedAddonsForSourceResolution()

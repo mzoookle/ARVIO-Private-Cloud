@@ -475,7 +475,7 @@ export function usePlaybackEngine({ autoSourceHopsRef, currentStreamRef, failure
       // Only when the plan says a remux can actually succeed here: escalating a
       // source whose audio this browser cannot decode just burns CPU and time
       // before failing, when the honest move is to fall through to VLC.
-      if (!liveTv && !stream.homeServer && !stream.remux && !stream.transcoded && canTryRemux(stream)) {
+      if (!liveTv && (!stream.homeServer || stream.homeServer.directOnly) && !stream.remux && !stream.transcoded && canTryRemux(stream)) {
         cancelled = true;
         const playhead = video.currentTime;
         if (playhead > 5) resumeAtRef.current = playhead;

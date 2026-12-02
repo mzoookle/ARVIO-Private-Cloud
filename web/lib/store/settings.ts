@@ -27,6 +27,7 @@ export const defaultSettings: AppSettings = {
   trailerDelaySeconds: 2,
   trailerInCards: true,
   streamSearchMode: "parallel",
+  homeSourcePreference: "configured",
   volumeBoostDb: 0,
   includeSpecials: false,
   qualityFilterPreset: "off",

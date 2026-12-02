@@ -491,6 +491,23 @@ class StreamIntegrationRepository @Inject constructor(
     /**
      * Observes the active stream search mode (PARALLEL vs. SEQUENTIAL waterfall).
      */
+    private fun homeSourcePreferenceKey(profileId: String) =
+        profileManager.profileStringKeyFor(profileId, "home_source_preference")
+
+    fun observeHomeSourcePreference(): Flow<String> = profileManager.activeProfileId.flatMapLatest { profileId ->
+        context.effectiveSettingsDataStore.data.map { prefs -> normalizeHomeSourcePreference(prefs[homeSourcePreferenceKey(profileId)]) }
+    }
+
+    suspend fun getHomeSourcePreference(): String = normalizeHomeSourcePreference(
+        context.effectiveSettingsDataStore.data.first()[homeSourcePreferenceKey(profileManager.getProfileId())]
+    )
+
+    suspend fun setHomeSourcePreference(value: String) {
+        val profileId = profileManager.getProfileId()
+        context.effectiveSettingsDataStore.edit { it[homeSourcePreferenceKey(profileId)] = normalizeHomeSourcePreference(value) }
+        invalidationBus.markDirty(scope = CloudSyncScope.PROFILE_SETTINGS, profileId = profileId, reason = "home_source_preference_changed")
+    }
+
     fun observeSearchMode(): Flow<StreamSearchMode> {
         return profileManager.activeProfileId.flatMapLatest { profileId ->
             context.effectiveSettingsDataStore.data.map { prefs ->
@@ -543,6 +560,7 @@ class StreamIntegrationRepository @Inject constructor(
 
         return StreamIntegrationProfileCloudState(
             searchMode = searchMode,
+            homeSourcePreference = normalizeHomeSourcePreference(prefs[homeSourcePreferenceKey(profileId)]),
             customProviderOrder = customOrder,
             macroCategoryOrder = macroOrder,
             macroEnabledMap = macroEnabled,
@@ -555,6 +573,7 @@ class StreamIntegrationRepository @Inject constructor(
         profileId: String,
         state: StreamIntegrationProfileCloudState
     ) {
+        state.homeSourcePreference?.let { prefs[homeSourcePreferenceKey(profileId)] = normalizeHomeSourcePreference(it) }
         if (state.searchMode.isNotBlank()) {
             prefs[searchModeKey(profileId)] = StreamSearchMode.fromId(state.searchMode).id
         }
@@ -575,8 +594,18 @@ class StreamIntegrationRepository @Inject constructor(
     }
 }
 
+internal fun normalizeHomeSourcePreference(value: String?): String =
+    when (value) {
+        "local_only", "prefer_local", "equal" -> value
+        else -> "configured"
+    }
+
+internal fun homeSourcesOverrideSequential(value: String, hasHomeServers: Boolean): Boolean =
+    hasHomeServers && (value == "prefer_local" || value == "equal")
+
 data class StreamIntegrationProfileCloudState(
     val searchMode: String = StreamSearchMode.PARALLEL.id,
+    val homeSourcePreference: String? = null,
     val customProviderOrder: String = "",
     val macroCategoryOrder: String = "",
     val macroEnabledMap: Map<String, Boolean> = emptyMap(),

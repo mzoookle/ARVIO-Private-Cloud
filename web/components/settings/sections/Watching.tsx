@@ -86,6 +86,10 @@ export function PlaybackSection() {
       </Group>
 
       <Group title="Finding sources">
+        <Row id="home-source-preference" label="Home server source preference" hint="Choose whether to combine home server files with other sources." scope="all">
+          <Select label="Home server source preference" value={settings.homeSourcePreference ?? "configured"} onChange={(v) => set({ homeSourcePreference: v })}
+            options={[["configured", "Follow search mode"], ["local_only", "Local only when available"], ["prefer_local", "Prefer local sources"], ["equal", "Treat all sources equally"]]} />
+        </Row>
         <Row id="search-mode" label="Search mode" hint={settings.streamSearchMode === "sequential" ? "Search integrations by priority." : "Search all integrations simultaneously."} scope="android">
           <Segmented label="Search mode" value={settings.streamSearchMode} onChange={(v) => set({ streamSearchMode: v })} options={[["parallel", "Parallel"], ["sequential", "Sequential"]]} />
         </Row>

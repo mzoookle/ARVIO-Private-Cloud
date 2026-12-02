@@ -237,8 +237,14 @@ export function SourcePickerModal({
   // conversion), then external-only sources — the same order the player uses.
   const groups = useMemo(() => {
     const visibleStreams = searched.filter((stream) => matchesSourceFilter(filter, facts.get(stream)!));
-    return groupSourcesForPlayback(visibleStreams);
-  }, [facts, filter, searched]);
+    const groups = groupSourcesForPlayback(visibleStreams);
+    if (settings.homeSourcePreference === "prefer_local") {
+      const localFirst = (a: StreamSource, b: StreamSource) => Number(!a.homeServer) - Number(!b.homeServer);
+      groups.here.sort(localFirst);
+      groups.external.sort(localFirst);
+    }
+    return groups;
+  }, [facts, filter, searched, settings.homeSourcePreference]);
   // "Quality" lists the best releases first, whatever this browser can decode:
   // what a VLC/Infuse viewer wants (4K remuxes were buried under "External player").
   const qualityOrder = useMemo(() => sortMode !== "quality" ? null

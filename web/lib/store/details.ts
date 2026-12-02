@@ -35,7 +35,7 @@ export function useDetailsSources(store: StoreCore) {
 
   // Look up the opened title in the Xtream VOD/series catalog and append any
   // match as a supplemental source (parity with the Android app).
-  const appendVodSources = useCallback((item: MediaItem, season?: number, episode?: number) => {
+  const appendVodSources = useCallback((item: MediaItem, season?: number, episode?: number, writeToStore = true) => {
     const generation = sourceGeneration.current;
     const playlists = settingsRef.current.iptvPlaylists;
     if (!playlists?.length) return Promise.resolve([] as StreamSource[]);
@@ -46,8 +46,8 @@ export function useDetailsSources(store: StoreCore) {
         const sources = season != null && episode != null
           ? await findEpisodeVodSource(playlists, item, season, episode, ua)
           : await findMovieVodSources(playlists, item, ua);
-        if (!sources.length || sourceGeneration.current !== generation) return [];
-        setStreams((prev) => {
+        if (!sources.length || (writeToStore && sourceGeneration.current !== generation)) return [];
+        if (writeToStore) setStreams((prev) => {
           const seen = new Set(prev.map((s) => s.url ?? s.source));
           const fresh = sources.filter((s) => s.url && !seen.has(s.url));
           return fresh.length ? [...prev, ...fresh] : prev;
@@ -63,10 +63,10 @@ export function useDetailsSources(store: StoreCore) {
   // Match the opened title on the user's home servers (Jellyfin/Emby/Plex) and
   // append any files found as sources — parity with the Android app, which
   // surfaces home-server media in the same source list as addons.
-  const appendHomeServerSources = useCallback((item: MediaItem, season?: number, episode?: number) => {
+  const appendHomeServerSources = useCallback((item: MediaItem, season?: number, episode?: number, writeToStore = true) => {
     const generation = sourceGeneration.current;
-    const servers = settingsRef.current.homeServers;
-    if (!servers?.length) return Promise.resolve([] as StreamSource[]);
+    const servers = settingsRef.current.streamMacroEnabledMap?.home_server === false ? [] : settingsRef.current.homeServers?.filter(server => settingsRef.current.streamProviderEnabledMap?.[`homeserver:${server.id}`] !== false);
+    if (!servers?.length || isAddonNative(item) || isYouTubeItem(item)) return Promise.resolve([] as StreamSource[]);
     return (async () => {
       try {
         const { resolveHomeServerMovieSources, resolveHomeServerEpisodeSources } = await import("../homeserver");
@@ -79,8 +79,8 @@ export function useDetailsSources(store: StoreCore) {
         const sources = season != null && episode != null
           ? await resolveHomeServerEpisodeSources(servers, target, season, episode)
           : await resolveHomeServerMovieSources(servers, target);
-        if (!sources.length || sourceGeneration.current !== generation) return [];
-        setStreams((prev) => {
+        if (!sources.length || (writeToStore && sourceGeneration.current !== generation)) return [];
+        if (writeToStore) setStreams((prev) => {
           const seen = new Set(prev.map((s) => s.url ?? s.source));
           const fresh = sources.filter((s) => s.url && !seen.has(s.url));
           return fresh.length ? [...prev, ...fresh] : prev;
@@ -96,7 +96,7 @@ export function useDetailsSources(store: StoreCore) {
   // Search the user's connected Telegram account for the opened title and append
   // any matching video files as sources — parity with the Android app, which
   // surfaces Telegram media in the same source list as addons.
-  const appendTelegramSources = useCallback((item: MediaItem, season?: number, episode?: number) => {
+  const appendTelegramSources = useCallback((item: MediaItem, season?: number, episode?: number, writeToStore = true) => {
     if (!config.telegramEnabled) return Promise.resolve([] as StreamSource[]);
     const generation = sourceGeneration.current;
     if (item.isHomeServer) return Promise.resolve([] as StreamSource[]);
@@ -107,8 +107,8 @@ export function useDetailsSources(store: StoreCore) {
         const sources = await resolveTelegramSources(item, season, episode, {
           language: settingsRef.current.language
         });
-        if (!sources.length || sourceGeneration.current !== generation) return [];
-        setStreams((prev) => {
+        if (!sources.length || (writeToStore && sourceGeneration.current !== generation)) return [];
+        if (writeToStore) setStreams((prev) => {
           const seen = new Set(prev.map((s) => s.url ?? s.source));
           const fresh = sources.filter((s) => !seen.has(s.url ?? s.source));
           return fresh.length ? [...prev, ...fresh] : prev;
@@ -130,9 +130,10 @@ export function useDetailsSources(store: StoreCore) {
     season: number | undefined,
     episode: number | undefined,
     generation: number,
-    publish: (rows: StreamSource[]) => void
+    publish: (rows: StreamSource[]) => void,
+    writeToStore = true
   ): Promise<StreamSource[]> => {
-    const stillCurrent = () => sourceGeneration.current === generation;
+    const stillCurrent = () => !writeToStore || sourceGeneration.current === generation;
     const installed = addonsRef.current.filter((addon) =>
       addon.enabled !== false &&
       !settingsRef.current.disabledAddonIds?.includes(addon.id) &&
@@ -160,11 +161,49 @@ export function useDetailsSources(store: StoreCore) {
     if (isAddonNative(item) || isYouTubeItem(item)) return [];
     for (const search of [appendVodSources, appendHomeServerSources, appendTelegramSources]) {
       if (!stillCurrent()) return [];
-      const found = await search(item, season, episode);
+      const found = await search(item, season, episode, false);
       if (!stillCurrent()) return [];
-      if (found.some((source) => !!source.url?.trim())) return found;
+      if (found.some((source) => !!source.url?.trim())) { publish(found); return found; }
     }
     return [];
+  }, []);
+  // Local-only preflights the home server. Explicit combined modes override the
+  // provider waterfall only while a home server is configured and enabled.
+  const findSources = useCallback(async (
+    item: MediaItem, season: number | undefined, episode: number | undefined,
+    generation: number, publish: (rows: StreamSource[]) => void, writeToStore = true
+  ): Promise<StreamSource[]> => {
+    const settings = settingsRef.current;
+    const current = () => !writeToStore || sourceGeneration.current === generation;
+    const hasHome = settings.streamMacroEnabledMap?.home_server !== false && settings.homeServers?.some(server =>
+      server.enabled && server.url && settings.streamProviderEnabledMap?.[`homeserver:${server.id}`] !== false);
+    const eligibleHome = hasHome && !isAddonNative(item) && !isYouTubeItem(item);
+    const preference = settings.homeSourcePreference ?? "configured";
+    if (eligibleHome && preference === "local_only") {
+      const local = await appendHomeServerSources(item, season, episode, false);
+      if (!current()) return [];
+      if (local.some(source => !!source.url?.trim())) { publish(local); return local; }
+    }
+    if (settings.streamSearchMode === "sequential" && !(eligibleHome && (preference === "prefer_local" || preference === "equal"))) {
+      return findSequentialSources(item, season, episode, generation, publish, writeToStore);
+    }
+    const extras: StreamSource[] = [];
+    let addonRows: StreamSource[] = [];
+    const combined = () => {
+      const seen = new Set<string>();
+      const all = preference === "prefer_local" ? [...extras.filter(s => s.addonId === "home_server"), ...addonRows, ...extras.filter(s => s.addonId !== "home_server")] : [...addonRows, ...extras];
+      return all.filter(s => { const key = `${s.addonId ?? s.addonName}|${s.url ?? s.source}`; if (seen.has(key)) return false; seen.add(key); return true; });
+    };
+    const emit = () => { if (current()) publish(combined()); };
+    const supplemental = Promise.allSettled([appendVodSources, appendHomeServerSources, appendTelegramSources].map(async search => {
+      const rows = await search(item, season, episode, false);
+      extras.push(...rows);
+      emit();
+    }));
+    addonRows = await getStreamsProgressive(addonsRef.current, item, season, episode, rows => { addonRows = rows; emit(); }).catch(() => []);
+    emit();
+    await supplemental;
+    return current() ? combined() : [];
   }, []);
   // openDetails reads the latest rail without re-creating the callback.
   const continueWatchingRef = useRef(continueWatching);
@@ -179,7 +218,7 @@ export function useDetailsSources(store: StoreCore) {
       if (!allowed) { setToast("Not available on this kids profile"); return; }
     }
     const generation = ++sourceGeneration.current;
-    const publish = (rows: StreamSource[]) => { if (sourceGeneration.current === generation) mergeStreams(rows); };
+    const publish = (rows: StreamSource[]) => { if (sourceGeneration.current === generation) setStreams(rows); };
     setSelected(item);
     setSelectedEpisode(null);
     // Home-server items carry their own metadata + a direct stream URL — no TMDB.
@@ -228,31 +267,11 @@ export function useDetailsSources(store: StoreCore) {
     // know their episode, so load that episode's sources without an extra tap.
     if (item.mediaType === "movie") {
       setBusy("Finding sources");
-      if (settingsRef.current.streamSearchMode === "sequential") {
-        await findSequentialSources(withResumeEpisode, undefined, undefined, generation, publish);
-      } else {
-        const supplemental = Promise.allSettled([appendVodSources(withResumeEpisode), appendHomeServerSources(withResumeEpisode), appendTelegramSources(withResumeEpisode)]);
-        const found = await getStreamsProgressive(addonsRef.current, withResumeEpisode, undefined, undefined, publish).catch(() => []);
-        publish(found);
-        await supplemental;
-      }
+      await findSources(withResumeEpisode, undefined, undefined, generation, publish);
     } else if (withResumeEpisode.seasonNumber != null && withResumeEpisode.episodeNumber != null) {
       setSelectedEpisode({ season: withResumeEpisode.seasonNumber, episode: withResumeEpisode.episodeNumber });
       setBusy("Finding sources");
-      if (settingsRef.current.streamSearchMode === "sequential") {
-        await findSequentialSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber, generation, publish);
-      } else {
-        const supplemental = Promise.allSettled([appendVodSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber), appendHomeServerSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber), appendTelegramSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber)]);
-        const found = await getStreamsProgressive(
-          addonsRef.current,
-          withResumeEpisode,
-          withResumeEpisode.seasonNumber,
-          withResumeEpisode.episodeNumber,
-          publish
-        ).catch(() => []);
-        publish(found);
-        await supplemental;
-      }
+      await findSources(withResumeEpisode, withResumeEpisode.seasonNumber, withResumeEpisode.episodeNumber, generation, publish);
     }
     if (sourceGeneration.current === generation) setBusy("");
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -260,24 +279,15 @@ export function useDetailsSources(store: StoreCore) {
 
   const loadEpisodeStreams = useCallback(async (item: MediaItem, season: number, episode: number) => {
     const generation = ++sourceGeneration.current;
-    const publish = (rows: StreamSource[]) => { if (sourceGeneration.current === generation) mergeStreams(rows); };
+    const publish = (rows: StreamSource[]) => { if (sourceGeneration.current === generation) setStreams(rows); };
     setSelectedEpisode({ season, episode });
     setStreams([]);
     setBusy("Finding sources");
 
-    if (settingsRef.current.streamSearchMode === "sequential") {
-      const found = await findSequentialSources(item, season, episode, generation, publish);
-      if (sourceGeneration.current !== generation) return [];
-      setBusy("");
-      return found;
-    }
-    const supplemental = Promise.all([appendVodSources(item, season, episode), appendHomeServerSources(item, season, episode), appendTelegramSources(item, season, episode)]);
-    const found = await getStreamsProgressive(addonsRef.current, item, season, episode, publish).catch(() => []);
-    publish(found);
-    const extras = await supplemental;
+    const found = await findSources(item, season, episode, generation, publish);
     if (sourceGeneration.current !== generation) return [];
     setBusy("");
-    return [...found, ...extras.flat()];
+    return found;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -288,5 +298,5 @@ export function useDetailsSources(store: StoreCore) {
     setSelectedEpisode(null);
     setStreams([]);
   }, []);
-  return { mergeStreams, appendVodSources, appendHomeServerSources, appendTelegramSources, continueWatchingRef, openDetails, loadEpisodeStreams, closeDetails };
+  return { findSources, mergeStreams, appendVodSources, appendHomeServerSources, appendTelegramSources, continueWatchingRef, openDetails, loadEpisodeStreams, closeDetails };
 }

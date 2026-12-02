@@ -132,9 +132,9 @@ function DetailsView({ item }: { item: MediaItem }) {
     // device, probe the top candidates, then start — as soon as the best one
     // passes — instead of taking the first row that happened to arrive.
     void chooseAutoplaySource({
-      candidates: () => browserAutoplayCandidates(autoplayLive.current.streams),
+      candidates: () => browserAutoplayCandidates(autoplayLive.current.streams, new Set<string>(), settings.homeSourcePreference === "prefer_local"),
       searching: () => Boolean(autoplayLive.current.busy),
-      preference: loadAutoplayPreference(),
+      preference: settings.homeSourcePreference === "prefer_local" ? {} : loadAutoplayPreference(),
       isDebrid: (stream) => Boolean(parseDebridStream(stream.originalUrl ?? stream.url)),
       methodOf: (stream) => String(browserPlaybackTier(stream)),
       verify: verifyAutoplayCandidates,

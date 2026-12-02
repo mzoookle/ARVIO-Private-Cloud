@@ -802,6 +802,7 @@ function qualityLabel(width?: number, height?: number): string {
 
 export interface JellyfinMediaSource {
   Id?: string;
+  Name?: string;
   Path?: string;
   Container?: string;
   Size?: number;
@@ -830,7 +831,7 @@ export function jellyfinSourceMedia(source: JellyfinMediaSource): NonNullable<St
     ?? streams.find((s) => s.Type === "Audio" && s.IsDefault) ?? streams.find((s) => s.Type === "Audio");
   const range = video?.VideoRangeType || video?.VideoRange;
   return {
-    container: source.Container?.toLowerCase(),
+    container: (source.Container || (source.Path || source.Name || "").match(/\.([a-z0-9]+)$/i)?.[1])?.toLowerCase(),
     videoCodec: video?.Codec?.toLowerCase(),
     audioCodec: audio?.Codec?.toLowerCase(),
     hdr: video?.DvProfile || video?.DolbyVisionProfile ? "Dolby Vision"
@@ -855,18 +856,22 @@ async function jellyfinFindItems(
 ): Promise<JellyfinFullItem[]> {
   const base = trimUrl(server.url);
   const { token, userId } = session;
-  const params = new URLSearchParams({
-    Recursive: "true",
-    IncludeItemTypes: itemTypes,
-    SearchTerm: target.title,
-    Fields: "ProviderIds,MediaSources,MediaStreams,ProductionYear,Path",
-    Limit: "12",
-    api_key: token
-  });
-  const res = await proxiedGet<{ Items?: JellyfinFullItem[] }>(
-    `${base}/Users/${userId}/Items?${params.toString()}`
-  ).catch(() => null);
-  const items = res?.Items ?? [];
+  const lookup = async (filters: Record<string, string>) => {
+    const params = new URLSearchParams({
+      Recursive: "true", IncludeItemTypes: itemTypes,
+      Fields: "ProviderIds,MediaSources,MediaStreams,ProductionYear,Path",
+      Limit: "25", api_key: token, ...filters
+    });
+    const res = await proxiedGet<{ Items?: JellyfinFullItem[] }>(
+      `${base}/Users/${encodeURIComponent(userId)}/Items?${params.toString()}`
+    ).catch(() => null);
+    return res?.Items ?? [];
+  };
+  const queries: Record<string, string>[] = [];
+  if (target.imdbId?.trim()) queries.push({ AnyProviderIdEquals: `Imdb.${target.imdbId.trim()}` });
+  if (target.tmdbId && target.tmdbId > 0) queries.push({ AnyProviderIdEquals: `Tmdb.${target.tmdbId}` });
+  if (target.title.trim()) queries.push({ SearchTerm: target.title });
+  const items = [...new Map((await Promise.all(queries.map(lookup))).flat().map(item => [item.Id, item])).values()];
   const scored = items.map((item) => {
     const candidate = {
       title: item.Name,
@@ -877,19 +882,10 @@ async function jellyfinFindItems(
   }).filter(({ score }) => isAcceptable(score));
   const bestScore = Math.max(...scored.map(({ score }) => score), -Infinity);
   return scored
-    .filter(({ candidate, score }) => score === bestScore || isLikelySameVersion(target, candidate))
+    .filter(({ candidate, score }) => score >= 900 || score === bestScore || isLikelySameVersion(target, candidate))
     .sort((a, b) => b.score - a.score)
     .filter(({ item }, index, all) => all.findIndex((entry) => entry.item.Id === item.Id) === index)
     .map(({ item }) => item);
-}
-
-async function jellyfinFindItem(
-  server: HomeServerConfig,
-  session: { token: string; userId: string },
-  target: MatchTarget,
-  itemTypes: string
-): Promise<JellyfinFullItem | null> {
-  return (await jellyfinFindItems(server, session, target, itemTypes))[0] ?? null;
 }
 
 async function jellyfinItemSources(
@@ -905,14 +901,15 @@ async function jellyfinItemSources(
     {},
     { "X-Emby-Token": token }
   ).catch(() => null);
-  const mediaSources = (playbackInfo?.MediaSources ?? item.MediaSources ?? []).filter(Boolean);
+  const mediaSources = (playbackInfo?.MediaSources?.length ? playbackInfo.MediaSources : item.MediaSources ?? []).filter(Boolean);
   const label = server.name || "Home Server";
   const seen = new Set<string>();
   const out: StreamSource[] = [];
   for (const [mediaIndex, ms] of mediaSources.entries()) {
     const videoStream = (ms.MediaStreams ?? []).find((s) => s.Type === "Video");
     const quality = qualityLabel(videoStream?.Width, videoStream?.Height) || "Direct";
-    const container = (ms.Container ?? "").toLowerCase();
+    const container = jellyfinSourceMedia(ms).container ?? "";
+    const filename = (ms.Path || ms.Name || "").split(/[\\/]/).pop() || `${item.Name}${container ? `.${container}` : ""}`;
     const ext = container ? `.${container}` : "";
     // Direct static stream — playable in-browser (mp4) or via remux/external.
     const params = new URLSearchParams({ Static: "true", MediaSourceId: ms.Id ?? "", ApiKey: token, api_key: token });
@@ -930,10 +927,10 @@ async function jellyfinItemSources(
       url,
       transport: "file",
       media: jellyfinSourceMedia(ms),
-      homeServer: { serverId: server.id, itemId: item.Id, mediaSourceId: ms.Id, mediaIndex },
+      homeServer: { serverId: server.id, itemId: item.Id, mediaSourceId: ms.Id, mediaIndex, directOnly: ms.SupportsDirectPlay === true && ms.SupportsTranscoding === false && !ms.TranscodingUrl },
       behaviorHints: {
         cached: true,
-        filename: item.Name,
+        filename,
         videoSize: ms.Size && ms.Size > 0 ? ms.Size : null
       },
       description: `${item.Name} · ${label}`
@@ -1140,17 +1137,17 @@ export async function resolveHomeServerEpisodeSources(
         }
         const session = await ensureSession(server);
         if (!session) return [];
-        const series = await jellyfinFindItem(server, session, target, "Series");
-        if (!series) return [];
+        const seriesMatches = await jellyfinFindItems(server, session, target, "Series");
+        if (!seriesMatches.length) return [];
         const base = trimUrl(server.url);
         const { token, userId } = session;
         // Keep separately stored episode versions instead of selecting the first one.
-        const epRes = await proxiedGet<{ Items?: Array<JellyfinFullItem & { IndexNumber?: number; ParentIndexNumber?: number }> }>(
-          `${base}/Shows/${series.Id}/Episodes?userId=${userId}&Fields=MediaSources,Path&api_key=${encodeURIComponent(token)}`
-        ).catch(() => null);
-        const episodes = (epRes?.Items ?? []).filter((item) =>
+        const batches = await Promise.all(seriesMatches.map(series => proxiedGet<{ Items?: Array<JellyfinFullItem & { IndexNumber?: number; ParentIndexNumber?: number }> }>(
+          `${base}/Shows/${encodeURIComponent(series.Id)}/Episodes?userId=${encodeURIComponent(userId)}&Fields=MediaSources,Path&api_key=${encodeURIComponent(token)}`
+        ).catch(() => null)));
+        const episodes = [...new Map(batches.flatMap(batch => batch?.Items ?? []).filter(item =>
           item.ParentIndexNumber === season && item.IndexNumber === episode
-        );
+        ).map(item => [item.Id, item])).values()];
         return (await Promise.all(episodes.map((item) => jellyfinItemSources(server, session, item)))).flat();
       } catch {
         return [];
