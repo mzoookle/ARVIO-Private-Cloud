@@ -631,6 +631,19 @@ export class CompositeMusicSource implements MusicSource {
     return (await this.sources[route[0]].albumTracks(route[1])).map((t) => this.track(route[0], t));
   }
 
+  /** Search only the connected server, preserving IDs and rejecting on server errors. */
+  async searchServer(query: string): Promise<MusicSearchResult> {
+    const i = this.keys.indexOf(SERVER_KEY);
+    if (i < 0) throw new MusicError("No music server connected");
+    const r = await this.sources[i].search(query);
+    return {
+      artists: r.artists.map((x) => this.artist(i, x)),
+      albums: r.albums.map((x) => this.album(i, x)),
+      tracks: r.tracks.map((x) => this.track(i, x)),
+      playlists: r.playlists.map((x) => this.album(i, x))
+    };
+  }
+
   async search(query: string, only?: (key: string) => boolean): Promise<MusicSearchResult> {
     const parts = await Promise.all(this.sources.map((s, i) => (only && !only(this.keys[i]) ? Promise.resolve(emptySearchResult()) : s.search(query).catch(() => emptySearchResult())).then((r) => [i, r] as const)));
     return {

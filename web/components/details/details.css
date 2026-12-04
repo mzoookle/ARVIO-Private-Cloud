@@ -1797,8 +1797,10 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  color: #111;
-  background: #fff;
+  color: var(--accent, #fff);
+  background: rgba(0, 0, 0, 0.5);
+  background: color-mix(in srgb, var(--accent, #fff) 20%, transparent);
+  border: 1px solid var(--accent, #fff);
 }
 [dir="rtl"] .episode-card-watched {
   left: 10px;

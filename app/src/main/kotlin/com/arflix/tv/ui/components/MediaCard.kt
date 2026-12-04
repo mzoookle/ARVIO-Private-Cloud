@@ -388,15 +388,9 @@ fun MediaCard(
                     )
                 }
 
-                // On nonfocused TV landscape cards, make watched state legible from a
-                // distance. Restore the existing corner tick on D-pad focus.
-                // Phone and portrait cards keep their original compact badge.
-                if (item.isWatched && !isMobile && isLandscape && !visualFocused) {
-                    WatchedThumbnailOverlay(
-                        modifier = Modifier.testTag("media_watched_overlay_${item.mediaType}_${item.id}")
-                    )
-                }
-                if (item.isWatched && (isMobile || !isLandscape || visualFocused)) {
+                // Movie and series cards keep the compact badge in every state.
+                // The full-thumbnail overlay is reserved for individual episode cards.
+                if (item.isWatched) {
                     WatchedBadge(
                         Modifier.align(Alignment.BottomEnd)
                             .padding(bottom = 6.dp, end = 6.dp)

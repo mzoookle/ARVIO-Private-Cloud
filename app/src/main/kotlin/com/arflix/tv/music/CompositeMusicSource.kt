@@ -72,6 +72,19 @@ class CompositeMusicSource(
         )
     }
 
+    /** Search just the configured server, retaining its composite IDs and surfacing errors. */
+    suspend fun searchServer(query: String): MusicSearchResult {
+        val i = keys.indexOf(MusicRepository.SERVER_KEY)
+        if (i < 0) throw MusicServerException("No music server connected")
+        val result = sources[i].search(query)
+        return result.copy(
+            artists = result.artists.map { it.tagged(i) },
+            albums = result.albums.map { it.tagged(i) },
+            tracks = result.tracks.map { it.tagged(i) },
+            playlists = result.playlists.map { it.tagged(i) },
+        )
+    }
+
     /** The seed's own source first (a server knows its own songs best), then the others in order. */
     override suspend fun radio(seed: MusicTrack): List<MusicTrack> {
         val owner = route(seed.id)

@@ -3,6 +3,9 @@ package com.arflix.tv.ui.screens.music
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.arflix.tv.music.AlbumShelf
+import com.arflix.tv.music.CompositeMusicSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import com.arflix.tv.music.MusicAlbum
 import com.arflix.tv.music.MusicAddon
 import com.arflix.tv.music.MusicCollections
@@ -79,6 +82,8 @@ data class MusicUiState(
     val artists: List<MusicArtist>? = null,
     val query: String = "",
     val searching: Boolean = false,
+    val serverOnlySearch: Boolean = false,
+    val searchFailed: Boolean = false,
     val results: MusicSearchResult? = null,
     val pages: List<MusicPage> = emptyList(),
     val playerOpen: Boolean = false,
@@ -122,6 +127,7 @@ interface MusicActions {
     fun refresh()
     fun selectTab(tab: MusicTab)
     fun setQuery(query: String)
+    fun setServerOnlySearch(enabled: Boolean) {}
     fun openAlbum(album: MusicAlbum)
     fun openArtist(artist: MusicArtist)
     fun openArtist(id: String?, name: String)
@@ -191,6 +197,7 @@ class MusicViewModel @Inject constructor(
             repository.library.collect { library ->
                 val changed = library != _state.value.library
                 if (!changed && _state.value.configLoaded) return@collect
+                searchJob?.cancel()
                 // A new or removed source starts the library over, but keeps the open player.
                 _state.update {
                     MusicUiState(
@@ -396,19 +403,31 @@ class MusicViewModel @Inject constructor(
         }
     }
 
+    override fun setServerOnlySearch(enabled: Boolean) {
+        _state.update { it.copy(serverOnlySearch = enabled && it.config != null) }
+        setQuery(_state.value.query)
+    }
+
     override fun setQuery(query: String) {
-        _state.update { it.copy(query = query) }
         searchJob?.cancel()
+        _state.update { it.copy(query = query, results = null, searching = query.isNotBlank(), searchFailed = false) }
         val source = source() ?: return
-        if (query.isBlank()) {
-            _state.update { it.copy(searching = false, results = null) }
-            return
-        }
+        if (query.isBlank()) return
+        val serverOnly = _state.value.serverOnlySearch
         searchJob = viewModelScope.launch {
             delay(300)
-            _state.update { it.copy(searching = true) }
-            val result = MusicNameLookup.search(source, query.trim(), repository::latinNames)
-                .let { it.copy(tracks = MusicSearchRanking.rankTracks(query, it.tracks, it.aliases)) }
+            val result = try {
+                (if (serverOnly) (source as CompositeMusicSource).searchServer(query.trim())
+                 else MusicNameLookup.search(source, query.trim(), repository::latinNames))
+                    .let { it.copy(tracks = MusicSearchRanking.rankTracks(query, it.tracks, it.aliases)) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                ensureActive()
+                _state.update { it.copy(searching = false, searchFailed = true) }
+                return@launch
+            }
+            ensureActive()
             _state.update { it.copy(searching = false, results = result) }
             // A search the user stays on (not one they are still typing) feeds the recommendations.
             if (!result.isEmpty) {

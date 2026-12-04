@@ -338,8 +338,9 @@ kotlin {
 // unnecessary recompositions — but fed through a first-class plugin
 // extension instead of a raw -P freeCompilerArg.
 composeCompiler {
-    stabilityConfigurationFile = rootProject.layout.projectDirectory
-        .file("app/compose_stability_config.conf")
+    stabilityConfigurationFiles.set(listOf(
+        rootProject.layout.projectDirectory.file("app/compose_stability_config.conf")
+    ))
 }
 
 // KSP configuration for Hilt

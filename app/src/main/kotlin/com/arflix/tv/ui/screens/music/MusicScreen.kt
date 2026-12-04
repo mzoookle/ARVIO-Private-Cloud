@@ -566,17 +566,24 @@ private fun LibraryView(
             )
         }
 
-        MusicField(
-            value = state.query,
-            onValue = viewModel::setQuery,
-            label = "",
-            placeholder = stringResource(R.string.music_search_hint),
-            accent = accent,
-            leading = Icons.Default.Search,
-            keyboard = KeyboardOptions(imeAction = ImeAction.Search),
-            tvFocus = rememberTvInitialFocus(),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).testTag("music-search"),
-        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MusicField(
+                value = state.query,
+                onValue = viewModel::setQuery,
+                label = "",
+                placeholder = stringResource(R.string.music_search_hint),
+                accent = accent,
+                leading = Icons.Default.Search,
+                keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+                tvFocus = rememberTvInitialFocus(),
+                modifier = Modifier.weight(1f).testTag("music-search"),
+            )
+            if (state.config != null) {
+                TextButton(onClick = { viewModel.setServerOnlySearch(!state.serverOnlySearch) }, modifier = Modifier.testTag("music-search-scope")) {
+                    Text(stringResource(if (state.serverOnlySearch) R.string.music_search_server_only else R.string.music_search_all_sources), color = if (state.serverOnlySearch) accent else Color.White)
+                }
+            }
+        }
 
         if (state.query.isNotBlank()) {
             SearchResultsView(state, playback, accent, bottomPadding, viewModel)
@@ -722,6 +729,7 @@ private fun SearchResultsView(
 ) {
     val results = state.results
     when {
+        state.searchFailed -> MessageBox(stringResource(R.string.music_search_failed), stringResource(R.string.music_search_retry), accent) { viewModel.setQuery(state.query) }
         results == null -> LoadingBox()
         results.isEmpty && !state.searching -> MessageBox(stringResource(R.string.music_no_results, state.query.trim()))
         else -> {
