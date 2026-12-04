@@ -856,20 +856,28 @@ private fun TvSearch(
 ) {
     val fieldFocus = remember { FocusRequester() }
     Column(Modifier.fillMaxSize()) {
-        TvTextField(
-            value = state.query,
-            onValue = viewModel::setQuery,
-            label = "",
-            placeholder = stringResource(R.string.music_search_hint),
-            accent = accent,
-            leading = Icons.Default.Search,
-            keyboard = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.widthIn(max = 640.dp).fillMaxWidth().padding(horizontal = TvGutter, vertical = 8.dp)
-                .focusRequester(fieldFocus).testTag("tv-music-search"),
-        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = TvGutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+            TvTextField(
+                value = state.query,
+                onValue = viewModel::setQuery,
+                label = "",
+                placeholder = stringResource(R.string.music_search_hint),
+                accent = accent,
+                leading = Icons.Default.Search,
+                keyboard = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier.weight(1f).widthIn(max = 640.dp)
+                    .focusRequester(fieldFocus).testTag("tv-music-search"),
+            )
+            if (state.config != null) {
+                TvPillButton(stringResource(if (state.serverOnlySearch) R.string.music_search_server_only else R.string.music_search_all_sources), Icons.Default.Search, accent, filled = state.serverOnlySearch, enabled = true, tag = "tv-music-search-scope") {
+                    viewModel.setServerOnlySearch(!state.serverOnlySearch)
+                }
+            }
+        }
         val results = state.results
         when {
             state.query.isBlank() -> Unit
+            state.searchFailed -> TvMessage(stringResource(R.string.music_search_failed), stringResource(R.string.music_search_retry), accent) { viewModel.setQuery(state.query) }
             results == null -> LoadingBox()
             results.isEmpty && !state.searching -> TvMessage(stringResource(R.string.music_no_results, state.query.trim()))
             else -> {

@@ -469,13 +469,13 @@ function MineView({ onOpen, onDetail }: { onOpen: (album: MusicAlbum) => void; o
   );
 }
 
-function SearchView({ query, onOpen, onArtist, onOpenAlbum }: { query: string; onOpen: (album: MusicAlbum) => void; onArtist: (artist: MusicArtist) => void; onOpenAlbum: (track: MusicTrack) => void }) {
+function SearchView({ query, serverOnly, onOpen, onArtist, onOpenAlbum }: { query: string; serverOnly: boolean; onOpen: (album: MusicAlbum) => void; onArtist: (artist: MusicArtist) => void; onOpenAlbum: (track: MusicTrack) => void }) {
   const translateUi = useTranslation();
   const library = useMusicLibrary();
   const lib = musicSource(library);
   const [debounced, setDebounced] = useState(query);
   useEffect(() => { const timer = window.setTimeout(() => setDebounced(query.trim()), 350); return () => window.clearTimeout(timer); }, [query]);
-  const result = useAsync<MusicSearchResult>(() => (lib && debounced ? lib.source.search(debounced) : Promise.resolve(emptySearchResult())), [debounced, lib]);
+  const result = useAsync<MusicSearchResult>(() => (lib && debounced ? (serverOnly ? lib.source.searchServer(debounced) : lib.source.search(debounced)) : Promise.resolve(emptySearchResult())), [debounced, lib, serverOnly]);
   const value = result.value ?? emptySearchResult();
   const tracks = useMemo(() => rankTracks(debounced, value.tracks), [debounced, value.tracks]);
   const order: SearchSection[] = searchOrder(debounced, value);
@@ -486,7 +486,8 @@ function SearchView({ query, onOpen, onArtist, onOpenAlbum }: { query: string; o
     const timer = window.setTimeout(() => recordMusicSearch(debounced), 2500);
     return () => window.clearTimeout(timer);
   }, [debounced, empty, result.loading]);
-  if (result.loading && empty) return <Loading />;
+  if (result.loading) return <Loading />;
+  if (result.error) return <Failure retry={result.retry} />;
   if (empty) return <p className="music-empty">{translateUi("Nothing found for \"{value0}\"", { value0: debounced })}</p>;
   return (
     <>
@@ -507,6 +508,10 @@ export function MusicScreen() {
   const [tab, setTab] = useState<Tab>("home");
   const [stack, setStack] = useState<Detail[]>([]);
   const [query, setQuery] = useState("");
+  const [serverOnly, setServerOnly] = useState(false);
+  const serverAvailable = Boolean(activeServer(library));
+  useEffect(() => { setServerOnly(false); }, [library.profileKey, serverAvailable]);
+  const searchServerOnly = serverAvailable && serverOnly;
   const detail = stack[stack.length - 1] ?? null;
   const ready = hasMusicSources(library);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -554,6 +559,7 @@ export function MusicScreen() {
               <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={translateUi("Search artists, albums, songs")} aria-label={translateUi("Search artists, albums, songs")} />
               {query && <button type="button" className="music-icon-btn" onClick={() => setQuery("")} aria-label={translateUi("Clear")}><X size={16} /></button>}
             </label>
+            {serverAvailable && <button type="button" className="music-pill music-search-scope" aria-pressed={searchServerOnly} onClick={() => setServerOnly((v) => !v)}><Server size={18} />{translateUi(searchServerOnly ? "Server only" : "All sources")}</button>}
             <div className="music-tabs" role="tablist">
               <button type="button" role="tab" aria-selected={tab === "home" && !searching} className={tab === "home" && !searching ? "is-on" : ""} onClick={() => { setQuery(""); setTab("home"); }}>{translateUi("For you")}</button>
               <button type="button" role="tab" aria-selected={tab === "mine" && !searching} className={tab === "mine" && !searching ? "is-on" : ""} onClick={() => { setQuery(""); setTab("mine"); }}>{translateUi("My music")}</button>
@@ -569,7 +575,7 @@ export function MusicScreen() {
             : detail?.kind === "artist" ? <ArtistView key={detail.artist.id} artist={detail.artist} onOpen={openAlbum} />
               : detail?.kind === "playlist" ? <PlaylistView key={detail.id} id={detail.id} onBack={back} onOpenAlbum={openTrackAlbum} />
                 : detail?.kind === "liked" ? <LikedView onOpenAlbum={openTrackAlbum} />
-                  : searching ? <SearchView query={query} onOpen={openAlbum} onArtist={openArtist} onOpenAlbum={openTrackAlbum} />
+                  : searching ? <SearchView key={`${library.profileKey}:${searchServerOnly}`} query={query} serverOnly={searchServerOnly} onOpen={openAlbum} onArtist={openArtist} onOpenAlbum={openTrackAlbum} />
                     : tab === "mine" ? <MineView onOpen={openAlbum} onDetail={push} />
                       : <HomeView onOpen={openAlbum} />}
         {ready && !detail && !searching && activeServer(library)?.fromHomeServer && !library.server && tab === "home" && (

@@ -129,4 +129,8 @@
     <string name="music_error_format">This song\'s audio format can\'t be played on this device.</string>
     <string name="music_error_other">Couldn\'t play this song.</string>
     <string name="music_tv_sources_hint">Music addons you add on your phone show up on this TV too. Or add a source here with the remote.</string>
+    <string name="music_search_server_only">Server only</string>
+    <string name="music_search_all_sources">All sources</string>
+    <string name="music_search_failed">Music search failed. Check the connection to your music server.</string>
+    <string name="music_search_retry">Try again</string>
 </resources>

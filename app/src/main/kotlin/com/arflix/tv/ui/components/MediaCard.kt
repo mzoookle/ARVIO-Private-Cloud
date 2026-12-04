@@ -53,6 +53,7 @@ import com.arflix.tv.data.model.MediaType
 import com.arflix.tv.ui.skin.ArvioFocusableSurface
 import com.arflix.tv.ui.skin.ArvioSkin
 import com.arflix.tv.ui.skin.rememberArvioCardShape
+import com.arflix.tv.ui.skin.resolveAccentColor
 import com.arflix.tv.util.LocalDeviceType
 import com.arflix.tv.util.TmdbImageSizing
 import com.arflix.tv.util.Constants
@@ -387,15 +388,9 @@ fun MediaCard(
                     )
                 }
 
-                // On nonfocused TV landscape cards, make watched state legible from a
-                // distance. Restore the existing corner tick on D-pad focus.
-                // Phone and portrait cards keep their original compact badge.
-                if (item.isWatched && !isMobile && isLandscape && !visualFocused) {
-                    WatchedThumbnailOverlay(
-                        modifier = Modifier.testTag("media_watched_overlay_${item.mediaType}_${item.id}")
-                    )
-                }
-                if (item.isWatched && (isMobile || !isLandscape || visualFocused)) {
+                // Movie and series cards keep the compact badge in every state.
+                // The full-thumbnail overlay is reserved for individual episode cards.
+                if (item.isWatched) {
                     WatchedBadge(
                         Modifier.align(Alignment.BottomEnd)
                             .padding(bottom = 6.dp, end = 6.dp)
@@ -951,19 +946,21 @@ fun FeaturedMediaCard(
 /** Visual-only idle watched treatment for TV thumbnails; draws no clickable surface. */
 @Composable
 fun WatchedThumbnailOverlay(modifier: Modifier = Modifier) {
+    val accent = resolveAccentColor(Color.White)
     Box(
         modifier = modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.54f)),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier.size(72.dp)
-                .background(Color.White.copy(alpha = 0.97f), CircleShape),
+                .background(accent.copy(alpha = 0.2f), CircleShape)
+                .border(3.dp, accent, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Check,
                 contentDescription = null,
-                tint = Color(0xFF111111),
+                tint = accent,
                 modifier = Modifier.size(44.dp)
             )
         }

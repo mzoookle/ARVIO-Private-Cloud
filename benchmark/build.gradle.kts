@@ -6,16 +6,18 @@ plugins {
 
 android {
     namespace = "com.arvio.benchmark"
-    compileSdk = 34
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
+        //noinspection OldTargetApi
         targetSdk = 34
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         missingDimensionStrategy("distribution", "sideload")
     }
 
     targetProjectPath = ":app"
+    @Suppress("UnstableApiUsage")
     experimentalProperties["android.experimental.self-instrumenting"] = true
 
     compileOptions {
@@ -35,10 +37,11 @@ android {
         }
     }
 
+    @Suppress("UnstableApiUsage")
     testOptions {
         managedDevices {
-            devices {
-                create<com.android.build.api.dsl.ManagedVirtualDevice>("pixel6Api34") {
+            localDevices {
+                create("pixel6Api34") {
                     device = "Pixel 6"
                     apiLevel = 34
                     systemImageSource = "aosp"
@@ -55,11 +58,11 @@ baselineProfile {
 }
 
 dependencies {
-    implementation("androidx.benchmark:benchmark-macro-junit4:1.2.4")
-    implementation("androidx.test.ext:junit:1.1.5")
-    implementation("androidx.test:runner:1.5.2")
-    implementation("androidx.test:rules:1.5.0")
-    implementation("androidx.test.uiautomator:uiautomator:2.2.0")
+    implementation("androidx.benchmark:benchmark-macro-junit4:1.5.0")
+    implementation("androidx.test.ext:junit:1.3.0")
+    implementation("androidx.test:runner:1.7.0")
+    implementation("androidx.test:rules:1.7.0")
+    implementation("androidx.test.uiautomator:uiautomator:2.4.1")
 }
 kotlin {
     compilerOptions {

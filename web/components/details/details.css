@@ -1797,8 +1797,10 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  color: #111;
-  background: #fff;
+  color: var(--accent, #fff);
+  background: rgba(0, 0, 0, 0.5);
+  background: color-mix(in srgb, var(--accent, #fff) 20%, transparent);
+  border: 1px solid var(--accent, #fff);
 }
 [dir="rtl"] .episode-card-watched {
   left: 10px;
@@ -1824,8 +1826,9 @@
   width: 76px;
   height: 76px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.97);
-  color: #111;
+  background: color-mix(in srgb, var(--accent, #fff) 20%, transparent);
+  border: 3px solid var(--accent, #fff);
+  color: var(--accent, #fff);
   box-shadow: 0 5px 24px rgba(0, 0, 0, 0.42);
 }
 .episode-art-card.is-watched .episode-card-watched {

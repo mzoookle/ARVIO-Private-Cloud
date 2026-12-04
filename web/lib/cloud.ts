@@ -2596,23 +2596,26 @@ export async function saveCloudSportsFollows(auth: AuthClient, profileId: string
 // ── Music tab (Android parity: profileSettingsById.<id>.musicAddonsJson / musicCollectionsJson / musicTasteJson) ──
 // Both are JSON strings the Android app writes with Gson. A web change bumps the field's own
 // timestamp ("p:<profileId>:<field>"), which the app's field-level merge then adopts.
-export type CloudMusicField = "musicAddonsJson" | "musicCollectionsJson" | "musicTasteJson";
+export type CloudMusicField = "musicAddonsJson" | "musicCollectionsJson" | "musicTasteJson" | "musicServerConfigJson";
 
 export async function pullCloudMusic(auth: AuthClient, profileId: string): Promise<Partial<Record<CloudMusicField, string>>> {
   const root = await pullRawPayload(auth);
   const profile = objectRecord(scopedValue(root, "profileSettingsById", profileId));
   const out: Partial<Record<CloudMusicField, string>> = {};
-  for (const field of ["musicAddonsJson", "musicCollectionsJson", "musicTasteJson"] as const) {
+  for (const field of ["musicAddonsJson", "musicCollectionsJson", "musicTasteJson", "musicServerConfigJson"] as const) {
     const value = profile[field];
     if (typeof value === "string" && value) out[field] = value;
   }
   return out;
 }
 
-export async function saveCloudMusic(auth: AuthClient, profileId: string, field: CloudMusicField, json: string) {
+export async function saveCloudMusic(auth: AuthClient, profileId: string, field: CloudMusicField, json: string, changedAt?: number) {
   await mutateCloudPayload(auth, (root) => {
     const existing = objectRecord(scopedValue(root, "profileSettingsById", profileId));
+    const key = `p:${profileId}:${field}`;
+    // A retried offline edit must not be newer merely because its upload was delayed.
+    if (changedAt !== undefined && Number(objectRecord(root.fieldUpdatedAt)[key] || 0) > changedAt) return;
     setScopedValue(root, "profileSettingsById", profileId, { ...existing, [field]: json });
-    bumpFieldTs(root, `p:${profileId}:${field}`);
+    bumpFieldTs(root, key, changedAt);
   });
 }

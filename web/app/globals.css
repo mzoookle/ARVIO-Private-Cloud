@@ -1034,10 +1034,7 @@ input:focus {
   right: 10px;
 }
 
-/* Watched green check badge */
-
-/* Watched: solid green circle with a clear white checkmark, top-right of the
-   artwork (matches the Android app). */
+/* Compact watched badge for movie and series cards. */
 .media-card .watched-badge {
   position: absolute;
   right: 8px;
@@ -1048,10 +1045,12 @@ input:focus {
   border-radius: 999px;
   display: grid;
   place-items: center;
-  /* Full-strength white — a lower-specificity .media-card span rule was dimming
-     it to 76% opacity. */
-  color: #ffffff !important;
+  /* Override the shared media-card span text color. */
+  color: var(--accent, #fff) !important;
   background: rgba(0, 0, 0, 0.5);
+  background: color-mix(in srgb, var(--accent, #fff) 20%, transparent);
+  border: 1px solid var(--accent, #fff);
+  margin: 0;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
   z-index: 3;
 }
@@ -1063,52 +1062,6 @@ input:focus {
   width: 15px;
   height: 15px;
   stroke-width: 2.4;
-}
-/* Shared landscape rails: watched thumbnails stand out at a glance.
-   Hover/focus restores the art and existing corner badge. Poster cards retain
-   their old badge; small touch layouts avoid covering the whole thumbnail. */
-.media-card.has-watched-overlay .poster .watched-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 4;
-  display: grid;
-  place-items: center;
-  margin: 0;
-  background: rgba(0, 0, 0, 0.54);
-  pointer-events: none;
-  opacity: 1;
-  transition: opacity 150ms ease;
-}
-.media-card.has-watched-overlay .poster .watched-overlay-icon {
-  display: grid;
-  place-items: center;
-  width: 76px;
-  height: 76px;
-  margin: 0;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.97);
-  color: #111 !important;
-  box-shadow: 0 5px 24px rgba(0, 0, 0, 0.42);
-}
-.media-card.has-watched-overlay .poster .watched-overlay-icon svg {
-  color: #111;
-  stroke: currentColor;
-}
-.media-card.has-watched-overlay .poster .watched-badge {
-  top: auto;
-  bottom: 8px;
-  opacity: 0;
-  transition: opacity 150ms ease;
-}
-.media-card.has-watched-overlay:is(:hover, :focus-visible) .poster .watched-overlay {
-  opacity: 0;
-}
-.media-card.has-watched-overlay:is(:hover, :focus-visible) .poster .watched-badge {
-  opacity: 1;
-}
-@media (max-width: 680px) {
-  .media-card.has-watched-overlay .poster .watched-overlay { display: none; }
-  .media-card.has-watched-overlay .poster .watched-badge { opacity: 1; }
 }
 
 /* Continue-watching pill badge (time remaining / new episode) */

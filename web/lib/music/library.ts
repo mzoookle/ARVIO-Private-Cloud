@@ -1,4 +1,4 @@
-// What the Music tab plays from and keeps, per profile: the server login (this browser only),
+// What the Music tab plays from and keeps, per profile: the synced server login,
 // music addons and the user's liked songs, favourite albums and playlists (both synced with the
 // Android app through the cloud profile settings).
 import { useSyncExternalStore } from "react";
@@ -45,7 +45,74 @@ export function useMusicLibrary() {
   return useSyncExternalStore(musicLibrary.subscribe, musicLibrary.get, musicLibrary.get);
 }
 
-const storageKey = (kind: string) => `arvio.web.music.${kind}:${state.profileKey ?? "none"}`;
+const storageKey = (kind: string, profileKey = state.profileKey) => `arvio.web.music.${kind}:${profileKey ?? "none"}`;
+
+// Server edits have a durable profile/account-scoped outbox. Never send an edit
+// queued by one account using another account's session.
+type ServerEdit = { json: string; changedAt: number };
+const serverWrites = new Set<string>();
+let serverRevision = 0;
+function queuedServer(key: string) { return loadStored<ServerEdit | null>(storageKey("server-pending", key), null); }
+
+function decodeServer(json: string): MusicServerConfig | null | undefined {
+  try {
+    const value = JSON.parse(json);
+    if (value === null) return null;
+    if (!value || !["SUBSONIC", "JELLYFIN"].includes(value.type) ||
+        typeof value.baseUrl !== "string" || !/^https?:\/\//i.test(value.baseUrl) ||
+        typeof value.username !== "string" || typeof value.token !== "string" || !value.token ||
+        (value.type === "SUBSONIC" && !value.salt) || (value.type === "JELLYFIN" && !value.userId)) return undefined;
+    return value as MusicServerConfig;
+  } catch { return undefined; }
+}
+
+async function flushServer(key: string, accountId: string, profileId: string) {
+  if (authClient.session?.userId !== accountId || serverWrites.has(key)) return;
+  const edit = queuedServer(key);
+  if (!edit) return;
+  serverWrites.add(key);
+  try {
+    await saveCloudMusic(authClient, profileId, "musicServerConfigJson", edit.json, edit.changedAt);
+    const latest = queuedServer(key);
+    if (latest?.changedAt === edit.changedAt && latest.json === edit.json) saveStored(storageKey("server-pending", key), null);
+  } catch { /* Retain the edit for the next refresh or restart. */ }
+  finally { serverWrites.delete(key); }
+}
+
+export async function refreshMusicServer() {
+  const key = state.profileKey;
+  const accountId = authClient.session?.userId;
+  if (!key || !accountId || !key.startsWith(`${accountId}:`)) return;
+  const profileId = key.slice(accountId.length + 1);
+  const generation = loadGeneration;
+  await flushServer(key, accountId, profileId);
+  if (queuedServer(key) || generation !== loadGeneration || authClient.session?.userId !== accountId) return;
+  const revision = serverRevision;
+  try {
+    const cloud = await pullCloudMusic(authClient, profileId);
+    if (generation !== loadGeneration || revision !== serverRevision || queuedServer(key) || authClient.session?.userId !== accountId) return;
+    if (cloud.musicServerConfigJson === undefined) return; // Legacy snapshot, not a disconnect.
+    const server = decodeServer(cloud.musicServerConfigJson);
+    if (server === undefined) return;
+    saveStored(storageKey("server", key), server);
+    if (JSON.stringify(server) !== JSON.stringify(state.server)) set({ server });
+  } catch { /* A failed read must not clear the saved login. */ }
+}
+
+function saveServer(server: MusicServerConfig | null) {
+  const key = state.profileKey;
+  if (!key) throw new MusicError("Select a profile first");
+  ++serverRevision;
+  saveStored(storageKey("server", key), server);
+  const accountId = authClient.session?.userId;
+  if (accountId && key.startsWith(`${accountId}:`)) {
+    const previous = queuedServer(key);
+    const changedAt = Math.max(Date.now(), (previous?.changedAt ?? 0) + 1);
+    saveStored(storageKey("server-pending", key), { json: JSON.stringify(server), changedAt });
+  }
+  set({ server });
+  void refreshMusicServer();
+}
 
 // Gson leaves fields missing from older saves null, whatever Kotlin says.
 function sanitizeTrack(t: unknown): MusicTrack | null {
@@ -111,6 +178,7 @@ export function syncMusicProfile(accountId: string | undefined, profileId: strin
     homeServer, language, synced: !authClient.session
   });
   if (!profileId || !authClient.session) return;
+  void refreshMusicServer();
   void pullCloudMusic(authClient, profileId).then((cloud) => {
     if (generation !== loadGeneration) return;
     const patch: Partial<MusicLibraryState> = { synced: true };
@@ -203,6 +271,8 @@ function deviceId() {
 
 /** Checks the login against the server and saves it only when it works. */
 export async function connectMusicServer(type: MusicServerType, url: string, username: string, password: string) {
+  const profileKey = state.profileKey;
+  if (!profileKey) throw new MusicError("Select a profile first");
   const baseUrl = normalizeServerUrl(url);
   if (!baseUrl) throw new MusicError("Enter the server address");
   if (blockedOnThisPage(baseUrl)) throw new MusicError("This address starts with http://, which browsers block on a secure (https) page. Use the server's https address.");
@@ -216,17 +286,16 @@ export async function connectMusicServer(type: MusicServerType, url: string, use
     const { token, userId } = await jellyfinSignIn(baseUrl, username.trim(), password, id);
     config = { type, baseUrl, username: username.trim(), token, userId, deviceId: id };
   }
-  saveStored(storageKey("server"), config);
-  set({ server: config });
+  if (state.profileKey !== profileKey) throw new MusicError("Profile changed during login; try again");
+  saveServer(config);
   return config;
 }
 
 export function disconnectMusicServer() {
-  saveStored(storageKey("server"), null);
-  set({ server: null });
+  saveServer(null);
 }
 
-/** The server music plays from: this browser's own login, else the synced Jellyfin/Emby home server. */
+/** The server music plays from: the profile's music login, else the synced Jellyfin/Emby home server. */
 export const activeServer = (s: MusicLibraryState) => s.server ?? s.homeServer;
 export const hasMusicSources = (s: MusicLibraryState) => Boolean(activeServer(s)) || s.addons.length > 0;
 

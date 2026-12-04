@@ -70,7 +70,7 @@ export interface MusicAddon {
 
 export type MusicServerType = "SUBSONIC" | "JELLYFIN";
 
-/** A login to the user's own music server. It stays in this browser, as on Android it stays on the device. */
+/** A profile-scoped login to the user's own music server. Private Cloud sync carries its token, not the password. */
 export interface MusicServerConfig {
   type: MusicServerType;
   baseUrl: string;
