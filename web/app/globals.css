@@ -1086,12 +1086,13 @@ input:focus {
   height: 76px;
   margin: 0;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.97);
-  color: #111 !important;
+  background: color-mix(in srgb, var(--accent, #fff) 20%, transparent);
+  border: 3px solid var(--accent, #fff);
+  color: var(--accent, #fff) !important;
   box-shadow: 0 5px 24px rgba(0, 0, 0, 0.42);
 }
 .media-card.has-watched-overlay .poster .watched-overlay-icon svg {
-  color: #111;
+  color: inherit;
   stroke: currentColor;
 }
 .media-card.has-watched-overlay .poster .watched-badge {

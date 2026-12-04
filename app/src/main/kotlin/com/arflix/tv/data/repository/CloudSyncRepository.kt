@@ -429,6 +429,8 @@ class CloudSyncRepository @Inject constructor(
         val kidsCatalogApprovals: List<String>? = null,
         /** The Music tab's addons and the user's liked songs, favourites and playlists (JSON). Null keeps local. */
         val musicAddonsJson: String? = null,
+        /** Missing = legacy client; the string "null" = explicit disconnection. */
+        val musicServerConfigJson: String? = null,
         val musicCollectionsJson: String? = null,
         /** The Music tab's listening history and searches, for its recommendations (JSON). Null keeps local. */
         val musicTasteJson: String? = null,
@@ -709,6 +711,16 @@ class CloudSyncRepository @Inject constructor(
             val baseMap = prefs[cloudSyncFieldBaseKey]?.let(::JSONObject) ?: JSONObject()
             IptvCloudFields.reconcileSnapshot(localRoot, tsMap, baseMap, capturedTimestamps)
             CatalogCloudFields.reconcileSnapshot(localRoot, tsMap, baseMap, capturedTimestamps)
+            // A login/disconnect may have happened while the snapshot was being built.
+            for (key in tsMap.keys()) {
+                if (com.arflix.tv.music.MusicCloudKeys.isServerField(key) &&
+                    tsMap.optLong(key) > capturedTimestamps.optLong(key) && baseMap.has(key)) {
+                    val id = key.removePrefix("p:").substringBefore(':')
+                    if (localRoot.optJSONObject("profileSettingsById")?.has(id) == true) {
+                        setMergeFieldValue(localRoot, key, baseMap.getString(key))
+                    }
+                }
+            }
             var changed = false
             for (key in mergeKeysOf(localRoot)) {
                 val current = mergeFieldValue(localRoot, key)?.toString() ?: continue
@@ -749,7 +761,7 @@ class CloudSyncRepository @Inject constructor(
             val currentTs = it[cloudSyncFieldTsKey]?.let(::JSONObject) ?: JSONObject()
             val currentBase = it[cloudSyncFieldBaseKey]?.let(::JSONObject) ?: JSONObject()
             for (key in currentTs.keys()) {
-                if ((key.startsWith("i:") || key.startsWith("c:")) && currentTs.optLong(key) > ts.optLong(key)) {
+                if ((key.startsWith("i:") || key.startsWith("c:") || com.arflix.tv.music.MusicCloudKeys.isServerField(key)) && currentTs.optLong(key) > ts.optLong(key)) {
                     ts.put(key, currentTs.get(key))
                     if (currentBase.has(key)) base.put(key, currentBase.get(key))
                 }
@@ -898,6 +910,7 @@ class CloudSyncRepository @Inject constructor(
                         streamProviderEnabledMap = streamCloudState.providerEnabledMap,
                         kidsCatalogApprovals = prefs[KidsTrustedCatalogs.approvalsKey(profile.id)]?.sorted(),
                         musicAddonsJson = prefs[com.arflix.tv.music.MusicCloudKeys.addons(profile.id)],
+                        musicServerConfigJson = prefs[com.arflix.tv.music.MusicCloudKeys.server(profile.id)],
                         musicCollectionsJson = prefs[com.arflix.tv.music.MusicCloudKeys.collections(profile.id)],
                         musicTasteJson = prefs[com.arflix.tv.music.MusicCloudKeys.taste(profile.id)],
                         sportsFollowsJson = prefs[SportsCloudKeys.follows(profile.id)],
@@ -1938,6 +1951,9 @@ class CloudSyncRepository @Inject constructor(
                                 providerEnabledMap = state.streamProviderEnabledMap
                             )
                         )
+                        state.musicServerConfigJson?.let {
+                            com.arflix.tv.music.MusicCloudKeys.restoreServer(prefs, profileId, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject())
+                        }
                         state.musicAddonsJson?.let { prefs[com.arflix.tv.music.MusicCloudKeys.addons(profileId)] = it }
                         state.musicCollectionsJson?.let { prefs[com.arflix.tv.music.MusicCloudKeys.collections(profileId)] = it }
                         state.musicTasteJson?.let { prefs[com.arflix.tv.music.MusicCloudKeys.taste(profileId)] = it }

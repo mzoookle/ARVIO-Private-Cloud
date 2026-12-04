@@ -2,6 +2,7 @@ package com.arflix.tv.music
 
 import android.content.Context
 import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
@@ -19,12 +20,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import okhttp3.OkHttpClient
+import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** Kept apart from the synced settings: the server login belongs to this device only. */
+/** Device ID and pre-sync legacy music data remain local. */
 private val Context.musicDataStore: DataStore<Preferences> by preferencesDataStore(name = "music_server")
 
 /**
@@ -32,6 +34,33 @@ private val Context.musicDataStore: DataStore<Preferences> by preferencesDataSto
  * their other devices: music addons, liked songs, favourite albums and playlists.
  */
 object MusicCloudKeys {
+    const val SERVER_FIELD = "musicServerConfigJson"
+    fun server(profileId: String) = stringPreferencesKey("profile_${profileId}_music_server_v1")
+    private val timestampsKey = stringPreferencesKey("cloud_sync_field_ts")
+    private val baselineKey = stringPreferencesKey("cloud_sync_field_base")
+    private fun fieldKey(profileId: String) = "p:$profileId:$SERVER_FIELD"
+    private fun parse(raw: String?) = runCatching { JSONObject(raw ?: "{}") }.getOrDefault(JSONObject())
+
+    // Explicit user edits, including the first connection, must have a timestamp.
+    fun saveServer(prefs: MutablePreferences, profileId: String, json: String) {
+        val key = fieldKey(profileId)
+        val timestamps = parse(prefs[timestampsKey])
+        val baseline = parse(prefs[baselineKey])
+        prefs[server(profileId)] = json
+        timestamps.put(key, maxOf(System.currentTimeMillis(), timestamps.optLong(key) + 1))
+        baseline.put(key, json)
+        prefs[timestampsKey] = timestamps.toString()
+        prefs[baselineKey] = baseline.toString()
+    }
+
+    fun restoreServer(prefs: MutablePreferences, profileId: String, json: String, incoming: JSONObject) {
+        val key = fieldKey(profileId)
+        if (parse(prefs[timestampsKey]).optLong(key) > incoming.optLong(key)) return
+        prefs[server(profileId)] = json
+    }
+
+    fun isServerField(key: String) = key.startsWith("p:") && key.endsWith(":$SERVER_FIELD")
+
     fun addons(profileId: String) = stringPreferencesKey("profile_${profileId}_music_addons_v1")
     fun collections(profileId: String) = stringPreferencesKey("profile_${profileId}_music_collections_v1")
     /** The artists the profile listened to and its music searches ([MusicTaste]). */
@@ -73,9 +102,13 @@ class MusicRepository @Inject constructor(
 
     private val addonsKey = stringPreferencesKey("addons_v1")
 
-    val config: Flow<MusicServerConfig?> = context.musicDataStore.data
-        .map { prefs -> prefs[configKey]?.let { runCatching { gson.fromJson(it, MusicServerConfig::class.java) }.getOrNull() } }
-        .distinctUntilChanged()
+    // Do not automatically import the old device-wide login into arbitrary profiles.
+    // An explicit connection on one profile replaces it with a scoped, synced login.
+    val config: Flow<MusicServerConfig?> = combine(profileManager.currentProfileId, context.settingsDataStore.data) { profileId, prefs ->
+        prefs[MusicCloudKeys.server(profileId)]?.let { json ->
+            runCatching { gson.fromJson(json, MusicServerConfig::class.java) }.getOrNull()
+        }
+    }.distinctUntilChanged()
 
     private val language: Flow<String> = combine(profileManager.currentProfileId, context.settingsDataStore.data) { profileId, settings ->
         resolveAppLanguage(settings, profileId)
@@ -226,6 +259,7 @@ class MusicRepository @Inject constructor(
 
     /** Checks the login against the server and saves it only when it works. */
     suspend fun connect(type: MusicServerType, url: String, username: String, password: String): MusicServerConfig {
+        val profileId = profileManager.getProfileIdSync()
         val baseUrl = normalizeServerUrl(url)
         if (baseUrl.isEmpty()) throw MusicServerException("Enter the server address")
         val config = when (type) {
@@ -241,12 +275,19 @@ class MusicRepository @Inject constructor(
                 MusicServerConfig(type, baseUrl, username.trim(), token, userId = userId, deviceId = deviceId)
             }
         }
-        context.musicDataStore.edit { it[configKey] = gson.toJson(config) }
+        if (profileManager.getProfileIdSync() != profileId) throw MusicServerException("Profile changed during login; try again")
+        context.settingsDataStore.edit { MusicCloudKeys.saveServer(it, profileId, gson.toJson(config)) }
+        context.musicDataStore.edit { it.remove(configKey) }
+        invalidationBus.markUserDirty(CloudSyncScope.PROFILE_SETTINGS, profileId, "music server connected")
         return config
     }
 
     suspend fun disconnect() {
+        val profileId = profileManager.getProfileIdSync()
+        // A JSON null string is a timestamped deletion, not an omitted legacy field.
+        context.settingsDataStore.edit { MusicCloudKeys.saveServer(it, profileId, "null") }
         context.musicDataStore.edit { it.remove(configKey) }
+        invalidationBus.markUserDirty(CloudSyncScope.PROFILE_SETTINGS, profileId, "music server disconnected")
     }
 
     companion object {

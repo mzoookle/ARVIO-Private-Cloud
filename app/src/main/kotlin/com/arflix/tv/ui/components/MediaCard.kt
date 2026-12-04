@@ -53,6 +53,7 @@ import com.arflix.tv.data.model.MediaType
 import com.arflix.tv.ui.skin.ArvioFocusableSurface
 import com.arflix.tv.ui.skin.ArvioSkin
 import com.arflix.tv.ui.skin.rememberArvioCardShape
+import com.arflix.tv.ui.skin.resolveAccentColor
 import com.arflix.tv.util.LocalDeviceType
 import com.arflix.tv.util.TmdbImageSizing
 import com.arflix.tv.util.Constants
@@ -951,19 +952,21 @@ fun FeaturedMediaCard(
 /** Visual-only idle watched treatment for TV thumbnails; draws no clickable surface. */
 @Composable
 fun WatchedThumbnailOverlay(modifier: Modifier = Modifier) {
+    val accent = resolveAccentColor(Color.White)
     Box(
         modifier = modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.54f)),
         contentAlignment = Alignment.Center
     ) {
         Box(
             modifier = Modifier.size(72.dp)
-                .background(Color.White.copy(alpha = 0.97f), CircleShape),
+                .background(accent.copy(alpha = 0.2f), CircleShape)
+                .border(3.dp, accent, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.Check,
                 contentDescription = null,
-                tint = Color(0xFF111111),
+                tint = accent,
                 modifier = Modifier.size(44.dp)
             )
         }
