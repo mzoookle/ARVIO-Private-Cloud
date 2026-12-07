@@ -57,6 +57,7 @@ data class ProfileUiState(
     val isKidsProfile: Boolean = false,
     val kidsAgeLevel: KidsAgeLevel = KidsAgeLevel.DEFAULT,
     val allowKidsLiveTv: Boolean = false,
+    val allowKidsYoutube: Boolean = false,
     // Hashed parent PIN chosen in this dialog, before the profile is saved with it.
     val pendingParentPin: String? = null,
     // Edit profile dialog state
@@ -338,6 +339,7 @@ class ProfileViewModel @Inject constructor(
             isKidsProfile = false,
             kidsAgeLevel = KidsAgeLevel.DEFAULT,
             allowKidsLiveTv = false,
+            allowKidsYoutube = false,
             pendingParentPin = null
         )
     }
@@ -386,12 +388,17 @@ class ProfileViewModel @Inject constructor(
     fun setKidsProfile(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(
             isKidsProfile = enabled,
-            allowKidsLiveTv = if (enabled) _uiState.value.allowKidsLiveTv else false
+            allowKidsLiveTv = if (enabled) _uiState.value.allowKidsLiveTv else false,
+            allowKidsYoutube = if (enabled) _uiState.value.allowKidsYoutube else false
         )
     }
 
     fun setAllowKidsLiveTv(enabled: Boolean) {
         _uiState.value = _uiState.value.copy(allowKidsLiveTv = enabled)
+    }
+
+    fun setAllowKidsYoutube(enabled: Boolean) {
+        _uiState.value = _uiState.value.copy(allowKidsYoutube = enabled && _uiState.value.isKidsProfile)
     }
 
     fun setKidsAgeLevel(level: KidsAgeLevel) {
@@ -418,7 +425,8 @@ class ProfileViewModel @Inject constructor(
                 isKidsProfile = state.isKidsProfile,
                 kidsAgeLevel = state.kidsAgeLevel.name.takeIf { state.isKidsProfile },
                 parentPin = state.pendingParentPin.takeIf { state.isKidsProfile },
-                allowKidsLiveTv = state.isKidsProfile && state.allowKidsLiveTv
+                allowKidsLiveTv = state.isKidsProfile && state.allowKidsLiveTv,
+                allowKidsYoutube = state.isKidsProfile && state.allowKidsYoutube
             )
             val selectedImage = state.selectedAvatarImageUri
             if (state.useCustomAvatarImage && !selectedImage.isNullOrBlank()) {
@@ -479,6 +487,7 @@ class ProfileViewModel @Inject constructor(
                 isKidsProfile = profile.isKidsProfile,
                 kidsAgeLevel = KidsAgeLevel.fromName(profile.kidsAgeLevel),
                 allowKidsLiveTv = profile.allowKidsLiveTv == true,
+                allowKidsYoutube = profile.allowKidsYoutube == true,
                 pendingParentPin = null
             )
         }
@@ -505,6 +514,7 @@ class ProfileViewModel @Inject constructor(
                 isKidsProfile = state.isKidsProfile,
                 kidsAgeLevel = state.kidsAgeLevel.name.takeIf { state.isKidsProfile },
                 allowKidsLiveTv = state.isKidsProfile && state.allowKidsLiveTv,
+                allowKidsYoutube = state.isKidsProfile && state.allowKidsYoutube,
                 // Turning kids mode off (reachable only through the parent PIN) drops the PIN.
                 parentPin = if (state.isKidsProfile) state.pendingParentPin ?: editing.parentPin else null
             )
@@ -670,6 +680,7 @@ class ProfileViewModel @Inject constructor(
                         isKidsProfile = profile.isKidsProfile,
                         kidsAgeLevel = KidsAgeLevel.fromName(profile.kidsAgeLevel),
                         allowKidsLiveTv = profile.allowKidsLiveTv == true,
+                        allowKidsYoutube = profile.allowKidsYoutube == true,
                         pendingParentPin = null
                     )
                 }

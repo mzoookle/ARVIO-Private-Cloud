@@ -1,6 +1,6 @@
 export type MediaType = "movie" | "tv";
 
-export type NavSection = "home" | "tv" | "music" | "search" | "watchlist" | "addons" | "settings";
+export type NavSection = "home" | "tv" | "music" | "youtube" | "search" | "watchlist" | "addons" | "settings";
 
 export interface MediaItem {
   id: number;
@@ -319,6 +319,8 @@ export interface Profile {
   isKidsProfile?: boolean;
   /** Android Profile.allowKidsLiveTv: explicit parent opt-in; missing/null means disabled for kids. */
   allowKidsLiveTv?: boolean | null;
+  /** Independent parent opt-in for the Invidious YouTube tab. */
+  allowKidsYoutube?: boolean | null;
   // KidsAgeLevel name (LITTLE_KIDS | OLDER_KIDS | TEENS); missing reads as the default.
   kidsAgeLevel?: string | null;
   // The kids starter rows were added once; a row the parent removed must not come back.

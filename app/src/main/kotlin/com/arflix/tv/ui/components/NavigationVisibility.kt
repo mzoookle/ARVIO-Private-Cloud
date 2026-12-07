@@ -29,6 +29,13 @@ object MusicNavigation {
     var open: () -> Unit = {}
 }
 
+/** An account-wide, explicitly configured Invidious instance; no Google account credentials. */
+object YoutubeNavigation {
+    var baseUrl by mutableStateOf("")
+    var open: () -> Unit = {}
+    var configure: () -> Unit = {}
+}
+
 /** Brings the phone tab bar back after it slid away on scroll, e.g. when a page switches tab. */
 object MobileTabBar {
     var reveal: () -> Unit = {}
@@ -42,6 +49,12 @@ object NavigationVisibility {
 @Composable
 fun ObserveNavigationVisibility(profileId: String?) {
     val context = LocalContext.current
+    val youtubeUrl by remember(context) {
+        context.settingsDataStore.data.map { prefs ->
+            prefs[com.arflix.tv.youtube.YoutubeConfigKey].orEmpty()
+        }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = "")
+    SideEffect { YoutubeNavigation.baseUrl = youtubeUrl }
     key(profileId) {
         // Read during composition so preference emissions re-run the side effect.
         val hidden = remember(context, profileId) {
@@ -60,11 +73,13 @@ fun SidebarItem.navigationSection(): String = when (this) {
     SidebarItem.TV -> "tv"
     SidebarItem.NEWS -> "news"
     SidebarItem.MUSIC -> "music"
+    SidebarItem.YOUTUBE -> "youtube"
     SidebarItem.SETTINGS -> "settings"
 }
 
 fun visibleNavigationItems(): List<SidebarItem> = SidebarItem.entries.filter {
-    isNavigationSectionVisible(it.navigationSection(), NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv)
+    if (it == SidebarItem.YOUTUBE) YoutubeNavigation.baseUrl.isNotBlank() && !KidsNavigation.hideYoutube
+    else isNavigationSectionVisible(it.navigationSection(), NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv)
 }
 
 internal fun remapTopBarFocus(index: Int, old: List<SidebarItem>, hadProfile: Boolean,

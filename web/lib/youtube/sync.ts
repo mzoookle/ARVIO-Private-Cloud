@@ -1,0 +1,112 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { mutateCloudPayload, pullRawPayload } from "../cloud";
+import { authClient } from "../store/clients";
+import { useYoutubeOrigin, saveYoutubeOrigin } from "./config";
+import { normalizeYoutubeOrigin } from "./provider";
+import { emptyLibrary, readLibrary, writeField, stamp, record, type LibraryField, type YoutubeLibrary } from "./library";
+
+const change = "arvio:youtube-cloud-changed";
+function checkAccount(accountId: string) {
+  if (authClient.session?.userId !== accountId) throw new Error("Account changed. Sign in again.");
+}
+function announce() { window.dispatchEvent(new Event(change)); }
+export function useSyncedYoutubeOrigin(accountId: string | undefined) {
+  const local = useYoutubeOrigin();
+  const [cloud,setCloud] = useState<{account:string;origin:string;error?:string}|null>(null);
+  useEffect(()=>{
+    if (!accountId) return;
+    let cancelled=false, running=false, queued=false;
+    async function refresh() {
+      if (cancelled) return;
+      if (running) { queued=true; return; }
+      running=true;
+      try {
+        checkAccount(accountId!);
+        const root=await pullRawPayload(authClient);
+        checkAccount(accountId!);
+        const raw=root.youtubeInstanceUrl;
+        const origin=raw === "" ? "" : normalizeYoutubeOrigin(raw);
+        if (raw != null && origin === null) throw new Error("Invalid synced Invidious origin");
+        if (!cancelled) setCloud({account:accountId!,origin:origin??""});
+      } catch { if (!cancelled) setCloud(previous=>({account:accountId!,origin: previous && previous.account === accountId ? previous.origin : "",error:"Could not read the synced instance. Retry when Cloud is available."})); }
+      finally { running=false; if(queued && !cancelled){queued=false;void refresh();} }
+    }
+    void refresh(); const timer=window.setInterval(refresh,15000);
+    window.addEventListener(change,refresh); window.addEventListener("focus",refresh);
+    return ()=>{cancelled=true;window.clearInterval(timer);window.removeEventListener(change,refresh);window.removeEventListener("focus",refresh);};
+  },[accountId]);
+  return accountId ? {origin:cloud?.account===accountId?cloud.origin:"",ready:cloud?.account===accountId,error:cloud?.account===accountId?cloud.error:undefined} : {origin:local,ready:true,error:undefined};
+}
+export async function saveSyncedYoutubeOrigin(accountId:string|undefined,value:string) {
+  const origin=value === "" ? "" : normalizeYoutubeOrigin(value);
+  if (origin===null) throw new Error("Invalid Invidious origin");
+  if (!accountId) { saveYoutubeOrigin(origin); return; }
+  checkAccount(accountId);
+  await mutateCloudPayload(authClient,root=>{
+    root.youtubeInstanceUrl=origin; stamp(root,"g:youtubeInstanceUrl");
+  });
+  announce();
+}
+
+// Local-only library is scoped to the guest profile. Signed-in users operate on a fresh cloud
+// snapshot, never on another account's local data. Failed writes are surfaced instead of silently
+// claiming success. This intentionally requires Cloud connectivity for signed-in library edits.
+export function useYoutubeLibrary(accountId:string|undefined,profileId:string) {
+  const key=`arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
+  const [library,setLibrary]=useState<YoutubeLibrary>(emptyLibrary);
+  const [ready,setReady]=useState(false);
+  const [error,setError]=useState("");
+  const [busy,setBusy]=useState(false);
+  const pending=useRef(0), generation=useRef(0), revision=useRef(0);
+  function adopt(next:YoutubeLibrary) {setLibrary(next);}
+  function localRoot():Record<string,unknown> {
+    const raw=window.localStorage.getItem(key);
+    return raw ? record(JSON.parse(raw)) : {};
+  }
+  useEffect(()=>{
+    const id=++generation.current;
+    let reading=false;
+    async function refresh() {
+      if (reading || pending.current || generation.current!==id) return;
+      reading=true;
+      const version=revision.current;
+      try {
+        if(accountId) checkAccount(accountId);
+        const root=accountId ? await pullRawPayload(authClient) : localRoot();
+        if(accountId) checkAccount(accountId);
+        if(generation.current===id && revision.current===version && !pending.current) {adopt(readLibrary(root,profileId));setReady(true);setError("");}
+      } catch {if(generation.current===id) setError("Could not load YouTube library. Retry when Cloud is available.");}
+      finally {reading=false;}
+    }
+    void refresh(); const timer=window.setInterval(refresh,15000);
+    window.addEventListener(change,refresh);window.addEventListener("focus",refresh);
+    return ()=>{generation.current++;window.clearInterval(timer);window.removeEventListener(change,refresh);window.removeEventListener("focus",refresh);};
+  },[accountId,profileId,key]);
+  async function edit(field:LibraryField, transform:(lib:YoutubeLibrary)=>YoutubeLibrary) {
+    const id=generation.current;
+    revision.current++;pending.current++;setBusy(true);
+    try {
+      if(accountId) {
+        checkAccount(accountId);
+        await mutateCloudPayload(authClient,root=>{
+          const before=readLibrary(root,profileId);
+          writeField(root,profileId,field,transform(before));
+        });
+        checkAccount(accountId);
+        const root=await pullRawPayload(authClient);
+        if(generation.current===id) adopt(readLibrary(root,profileId));
+        announce();
+      } else {
+        const root=localRoot();
+        const next=transform(readLibrary(root,profileId));
+        writeField(root,profileId,field,next);
+        window.localStorage.setItem(key,JSON.stringify(root));
+        if(generation.current===id) adopt(next);
+      }
+      if(generation.current===id) {setReady(true);setError("");}
+    } catch {if(generation.current===id) setError("YouTube library change could not be saved. Please retry.");}
+    finally {pending.current--;if(generation.current===id && !pending.current)setBusy(false);}
+  }
+  return {library,ready,error,busy,edit};
+}

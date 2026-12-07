@@ -16,7 +16,8 @@ const settingsKey = "arvio.web.settings";
 /* ---------- Home and appearance ---------- */
 
 export function AppearanceSection() {
-  const { settings, updateSettings: set, activeProfile } = useAppPick("settings", "updateSettings", "activeProfile");
+  const translateUi = useTranslation();
+  const { settings, updateSettings: set, activeProfile, setSection } = useAppPick("settings", "updateSettings", "activeProfile", "setSection");
   return (
     <>
       <SectionHeader title="Home and appearance" description="How ARVIO looks, and what shows on Home." />
@@ -44,6 +45,9 @@ export function AppearanceSection() {
         </Row>
       </Group>
       <Group title="Navigation">
+        {activeProfile && !kidsLevelOf(activeProfile) && !activeProfile.isKidsProfile && <Row id="youtube-setup" label="YouTube (Invidious)" hint="Configure a self-hosted instance to enable the optional YouTube tab." scope="web">
+          <button type="button" className="st-btn" onClick={() => setSection("youtube")}>{translateUi("Configure YouTube")}</button>
+        </Row>}
         <Row id="navigation-search" label="Show Search" scope="all">
           <Toggle label="Show Search" value={navigationSectionVisible("search", settings.hiddenNavigationSections)}
             onChange={(visible) => set({ hiddenNavigationSections: withNavigationSectionVisible(settings.hiddenNavigationSections, "search", visible) })} />

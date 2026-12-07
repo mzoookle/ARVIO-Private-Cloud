@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invidious_fullscreen_auto_on">Start fullscreen: On</string>
+    <string name="invidious_fullscreen_auto_off">Start fullscreen: Off</string>
+</resources>

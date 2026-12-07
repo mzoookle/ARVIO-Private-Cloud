@@ -111,6 +111,7 @@ fun ProfileSelectionScreen(
         selectProfileWithLockCheck = viewModel::selectProfileWithLockCheck,
         setKidsAgeLevel = viewModel::setKidsAgeLevel,
         setAllowKidsLiveTv = viewModel::setAllowKidsLiveTv,
+        setAllowKidsYoutube = viewModel::setAllowKidsYoutube,
         setKidsProfile = viewModel::setKidsProfile,
         setNewProfileName = viewModel::setNewProfileName,
         setSelectedAvatarId = viewModel::setSelectedAvatarId,
@@ -147,6 +148,7 @@ internal data class ProfileSelectionActions(
     val selectProfileWithLockCheck: (Profile) -> Unit = { _ -> },
     val setKidsAgeLevel: (KidsAgeLevel) -> Unit = { _ -> },
     val setAllowKidsLiveTv: (Boolean) -> Unit = { _ -> },
+    val setAllowKidsYoutube: (Boolean) -> Unit = { _ -> },
     val setKidsProfile: (Boolean) -> Unit = { _ -> },
     val setNewProfileName: (String) -> Unit = { _ -> },
     val setSelectedAvatarId: (Int) -> Unit = { _ -> },
@@ -567,6 +569,8 @@ internal fun ProfileSelectionContent(
                 onKidsAgeLevelChange = viewModel.setKidsAgeLevel,
                 allowKidsLiveTv = uiState.allowKidsLiveTv,
                 onAllowKidsLiveTvChange = viewModel.setAllowKidsLiveTv,
+                allowKidsYoutube = uiState.allowKidsYoutube,
+                onAllowKidsYoutubeChange = viewModel.setAllowKidsYoutube,
                 onConfirm = { viewModel.createProfile() },
                 onDismiss = { viewModel.hideAddDialog() }
             )
@@ -592,6 +596,8 @@ internal fun ProfileSelectionContent(
                 onKidsAgeLevelChange = viewModel.setKidsAgeLevel,
                 allowKidsLiveTv = uiState.allowKidsLiveTv,
                 onAllowKidsLiveTvChange = viewModel.setAllowKidsLiveTv,
+                allowKidsYoutube = uiState.allowKidsYoutube,
+                onAllowKidsYoutubeChange = viewModel.setAllowKidsYoutube,
                 onConfirm = { viewModel.updateProfile() },
                 onDelete = { viewModel.deleteProfile(profile); viewModel.hideEditDialog() },
                 onDismiss = { viewModel.hideEditDialog() },

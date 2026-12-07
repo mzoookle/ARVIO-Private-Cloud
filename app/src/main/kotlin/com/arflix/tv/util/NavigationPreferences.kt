@@ -13,7 +13,7 @@ import com.google.gson.JsonParser
 val OPTIONAL_NAVIGATION_SECTIONS = listOf("search", "watchlist", "tv", "news", "music", "music_phone")
 
 /** Unrated content (live channels, news, music) that a kids profile never gets a tab for. */
-val KIDS_HIDDEN_NAVIGATION_SECTIONS = setOf("tv", "news", "music", "music_phone")
+val KIDS_HIDDEN_NAVIGATION_SECTIONS = setOf("tv", "news", "music", "music_phone", "youtube")
 
 fun hiddenNavigationSectionsKey(profileId: String) =
     stringPreferencesKey("profile_${profileId}_hidden_navigation_sections")

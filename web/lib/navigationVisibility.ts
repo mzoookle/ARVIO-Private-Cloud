@@ -7,12 +7,12 @@ export function normalizedHiddenNavigationSections(value: unknown): OptionalNavi
   return OPTIONAL_NAVIGATION_SECTIONS.filter((section) => Array.isArray(value) && value.includes(section));
 }
 
-export function navigationSectionVisible( section: string, hidden: unknown, isKids = false, allowKidsLiveTv = false): boolean {
+export function navigationSectionVisible( section: string, hidden: unknown, isKids = false, allowKidsLiveTv = false, allowKidsYoutube = false): boolean {
   return !normalizedHiddenNavigationSections(hidden)
     .includes(section as OptionalNavigationSection)
     && !(isKids && (
       (section === "tv" && !allowKidsLiveTv) ||
-      section === "music"
+      section === "music" || (section === "youtube" && !allowKidsYoutube)
     ));
 }
 

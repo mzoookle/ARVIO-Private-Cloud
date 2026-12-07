@@ -30,7 +30,7 @@ class SettingsRemoteInputDeviceTest {
     private val state = MutableStateFlow(SettingsUiState(autoPlayNext = true, autoPlaySingleSource = true))
     private val viewModel = mockk<SettingsViewModel>(relaxed = true)
 
-    private fun show(section: String = "playback") {
+    private fun show(section: String = "playback", profile: com.arflix.tv.data.model.Profile? = null) {
         every { viewModel.uiState } returns state
         every { viewModel.setAutoPlayNext(any()) } answers {
             state.value = state.value.copy(autoPlayNext = firstArg())
@@ -40,10 +40,24 @@ class SettingsRemoteInputDeviceTest {
         }
         compose.setContent {
             CompositionLocalProvider(LocalDeviceType provides DeviceType.TV) {
-                SettingsScreen(viewModel = viewModel, initialSection = section)
+                SettingsScreen(viewModel = viewModel, initialSection = section, currentProfile = profile)
             }
         }
         compose.waitForIdle()
+    }
+
+    @Test fun youtubeSetupOpensFromTvSettingsAndCanReopenAfterBack() {
+        show("appearance", com.arflix.tv.data.model.Profile(name = "Adult"))
+        assertTrue(tvGeneralRowsForSection("appearance").first() == YOUTUBE_SETUP_ROW)
+        compose.onRoot().performKeyInput { pressKey(Key.DirectionCenter) }
+        compose.onNode(isDialog()).assertExists()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        instrumentation.waitForIdleSync()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        compose.onNode(isDialog()).assertDoesNotExist()
+        instrumentation.waitForIdleSync()
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        compose.onNode(isDialog()).assertExists()
     }
 
     @Test fun firstSelectActivatesHighlightedSettingOnce() {

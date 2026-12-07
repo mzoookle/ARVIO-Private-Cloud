@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.arflix.tv.data.repository.CloudSyncRepository.CloudProfileSettings
 import com.arflix.tv.ui.screens.settings.navigationSectionForRow
 import com.arflix.tv.ui.screens.settings.tvGeneralRowsForSection
+import com.arflix.tv.ui.screens.settings.YOUTUBE_SETUP_ROW
 import com.arflix.tv.util.*
 import com.google.gson.Gson
 import org.junit.After
@@ -22,10 +23,13 @@ class NavigationVisibilityTest {
     @After fun reset() {
         NavigationVisibility.hiddenSections = emptySet()
         KidsNavigation.hideLiveTv = false
+        KidsNavigation.isKidsProfile = false
+        KidsNavigation.hideYoutube = true
+        YoutubeNavigation.baseUrl = ""
     }
 
     @Test fun defaultsKeepEveryTabAndMalformedValuesCannotHideEssentialTabs() {
-        assertEquals(SidebarItem.entries, visibleNavigationItems())
+        assertEquals(SidebarItem.entries.filter { it != SidebarItem.YOUTUBE }, visibleNavigationItems())
         for (json in listOf(null, "broken", "{}", "null", "42")) assertTrue(readHiddenNavigationSections(json).isEmpty())
         assertEquals(setOf("search", "tv"), readHiddenNavigationSections("""["tv","home",null,42,"search","settings","tv"]"""))
         NavigationVisibility.hiddenSections = setOf("home", "settings", "search", "watchlist", "tv", "news", "music")
@@ -48,14 +52,33 @@ class NavigationVisibilityTest {
 
     @Test fun kidsRestrictionStillWinsWhenAllPersonalTabsAreEnabled() {
         KidsNavigation.hideLiveTv = true
+        KidsNavigation.isKidsProfile = true
         assertFalse(visibleNavigationItems().contains(SidebarItem.TV))
         assertTrue(visibleNavigationItems().contains(SidebarItem.SEARCH))
         assertFalse(visibleNavigationItems().contains(SidebarItem.NEWS))
         assertFalse(visibleNavigationItems().contains(SidebarItem.MUSIC))
-        assertFalse(tvGeneralRowsForSection("appearance").contains(58))
+        assertFalse(tvGeneralRowsForSection("appearance").contains(YOUTUBE_SETUP_ROW))
         assertTrue(tvGeneralRowsForSection("music").isEmpty())
         assertFalse(tvGeneralRowsForSection("appearance").contains(68))
         assertTrue(tvGeneralRowsForSection("news").isEmpty())
+    }
+
+    @Test fun youtubeRequiresConfigurationAndIndependentParentPermission() {
+        assertFalse(visibleNavigationItems().contains(SidebarItem.YOUTUBE))
+        YoutubeNavigation.baseUrl = "https://invidious.example.net"
+        assertFalse(visibleNavigationItems().contains(SidebarItem.YOUTUBE))
+        KidsNavigation.hideYoutube = false
+        assertTrue(visibleNavigationItems().contains(SidebarItem.YOUTUBE))
+        KidsNavigation.isKidsProfile = true
+        KidsNavigation.hideLiveTv = true
+        assertTrue(visibleNavigationItems().contains(SidebarItem.YOUTUBE))
+        assertFalse(visibleNavigationItems().contains(SidebarItem.TV))
+        assertFalse(tvGeneralRowsForSection("appearance").contains(YOUTUBE_SETUP_ROW))
+        KidsNavigation.hideYoutube = true
+        assertFalse(visibleNavigationItems().contains(SidebarItem.YOUTUBE))
+        KidsNavigation.hideYoutube = false
+        YoutubeNavigation.baseUrl = ""
+        assertFalse(visibleNavigationItems().contains(SidebarItem.YOUTUBE))
     }
 
     @Test fun musicIsHiddenOnTvAndOnPhonesSeparately() {
@@ -83,6 +106,7 @@ class NavigationVisibilityTest {
 
     @Test fun appearanceRowsHaveUniqueIdsWithoutChangingExistingSettingsSlots() {
         val appearance = tvGeneralRowsForSection("appearance")
+        assertEquals(YOUTUBE_SETUP_ROW, appearance.first())
         // Rows 59 and then 68 (Music tab) were appended after the existing appearance slots.
         assertEquals(listOf(56, 57, 58, 59, 68), appearance.takeLast(5))
         // The News switch opens its own section, followed by the topics and sources pickers.

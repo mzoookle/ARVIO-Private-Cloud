@@ -6,6 +6,7 @@ const SECTION_LABELS: Record<NavSection, string> = {
   watchlist: "Library",
   tv: "TV",
   music: "Music",
+  youtube: "YouTube",
   addons: "Addons",
   settings: "Settings"
 };

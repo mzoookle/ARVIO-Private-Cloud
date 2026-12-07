@@ -14,4 +14,6 @@ object KidsNavigation {
     var isKidsProfile by mutableStateOf(false)
     /** True when Live TV is blocked for the current kids profile. */
     var hideLiveTv by mutableStateOf(false)
+    /** Fail closed until the navigation host has an active profile. */
+    var hideYoutube by mutableStateOf(true)
 }

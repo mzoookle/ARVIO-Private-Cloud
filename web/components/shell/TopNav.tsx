@@ -2,10 +2,12 @@
 import { useTranslation } from "@/lib/i18n";
 
 
-import { BadgeCheck, Bookmark, Home, Music2, Search, Settings, Tv } from "lucide-react";
+import { BadgeCheck, Bookmark, Home, Music2, Search, Settings, Tv, Youtube } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAppPick } from "@/lib/store";
 import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
+import { useSyncedYoutubeOrigin } from "@/lib/youtube/sync";
+import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { navigationSectionVisible } from "@/lib/navigationVisibility";
 import { ProfileAvatarVisual } from "@/components/profile/ProfileAvatar";
 import type { NavSection } from "@/lib/types";
@@ -20,12 +22,13 @@ const nav = [
   { id: "search", label: "Search", icon: Search },
   { id: "watchlist", label: "Library", icon: Bookmark },
   { id: "tv", label: "TV", icon: Tv },
-  { id: "music", label: "Music", icon: Music2 }
+  { id: "music", label: "Music", icon: Music2 },
+  { id: "youtube", label: "YouTube", icon: Youtube }
 ] satisfies Array<{ id: NavSection; label: string; icon: typeof Home }>;
 
 export function TopNav() {
   const translateUi = useTranslation();
-  const { view, section, setSection, switchProfile, activeProfile, avatarImages, settings, closeDetails, selected } = useAppPick("view", "section", "setSection", "switchProfile", "activeProfile", "avatarImages", "settings", "closeDetails", "selected");
+  const { auth, view, section, setSection, switchProfile, activeProfile, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "activeProfile", "avatarImages", "settings", "closeDetails", "selected");
   // Per-screen tab titles ("Home · ARVIO"), so history, tabs and screen
   // readers say where the user is.
   useEffect(() => {
@@ -41,7 +44,8 @@ export function TopNav() {
   const [scrolled, setScrolled] = useState(false);
   const barRef = useRef<HTMLElement>(null);
   // Live TV is hidden for kids unless explicitly enabled by their parent (Android parity).
-  const visibleNav = nav.filter((item) => navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile)));
+  const {origin: youtubeOrigin} = useSyncedYoutubeOrigin(auth?.userId);
+  const visibleNav = nav.filter((item) => (item.id !== "youtube" || (!!youtubeOrigin && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
   const navFocus = useRef<{ button: HTMLButtonElement; container: HTMLElement } | null>(null);
   const visibleNavKey = visibleNav.map((item) => item.id).join("|");
   const rememberNavFocus = (event: React.FocusEvent<HTMLButtonElement>) => {
