@@ -51,6 +51,17 @@ Reveal the native player controls by tapping the video on mobile or using the TV
 
 The options include available quality selections, Restart video for regular videos, Start fullscreen, SponsorBlock controls when segments are available, Close, and external playback options. The Start fullscreen preference is saved on the current device and defaults to Off; it is not a Private Cloud setting. Changing quality can depend on the source formats and device capabilities.
 
+### Live-stream limitation
+
+Some Invidious/Companion deployments do not return an `hlsUrl` for active live videos. Check with a currently live video ID:
+
+```sh
+curl -fsS 'https://invidious.example.net/api/v1/videos/VIDEO_ID?local=false' |
+  jq '{liveNow, hlsAvailable: ((.hlsUrl // "") != ""), error}'
+```
+
+If `liveNow` is true and `hlsAvailable` is false, ARVIO cannot start its native HLS player. If the Invidious website also fails, use **Open in video app** on Android or **Open on YouTube** on Web. This is not a reason to enable a public media proxy. Native HLS remains conditional and is not guaranteed until the upstream instance provides a usable manifest. See [Invidious Companion issue #7](https://github.com/iv-org/invidious-companion/issues/7).
+
 ## Optional SponsorBlock integration
 
 SponsorBlock supplies community-submitted timestamps for segments within regular YouTube videos. It is optional and disabled until an adult configures a server.
@@ -79,28 +90,17 @@ The Android client queries `/api/skipSegments/<hash-prefix>` with selected categ
 
 If using a reverse proxy for a self-hosted SponsorBlock API, make the lookup endpoint accessible to the Android client without interactive sign-in. Keep administrative endpoints protected. Browser CORS is not required by ARVIO's native SponsorBlock client.
 
-### Live-stream limitation
-
-Some Invidious/Companion deployments do not return an `hlsUrl` for active live videos. Check with a currently live video ID:
-
-```sh
-curl -fsS 'https://invidious.example.net/api/v1/videos/VIDEO_ID?local=false' |
-  jq '{liveNow, hlsAvailable: ((.hlsUrl // "") != ""), error}'
-```
-
-If `liveNow` is true and `hlsAvailable` is false, ARVIO cannot start its native HLS player. If the Invidious website also fails, use **Open in video app** on Android or **Open on YouTube** on Web. This is not a reason to enable a public media proxy. Native HLS remains conditional and is not guaranteed until the upstream instance provides a usable manifest. See [Invidious Companion issue #7](https://github.com/iv-org/invidious-companion/issues/7).
-
 ## Privacy, caching and synchronization
 
 Search results (60 seconds), video details (120 seconds) and initial channel pages (90 seconds) use bounded in-memory caches per provider/screen. Explicit search, refresh and retry actions clear metadata caches. Continuation pages and native playback resolution are fetched fresh. No background feed polling is added. Thumbnails continue using the platform image-loading/cache behavior and Web lazy loading. Cache expiry does not force a refresh of an already visible screen; use Refresh feed when immediate updates are needed.
 
-Private Cloud stores account-wide `youtubeInstanceUrl` and `youtubeSponsorBlockUrl`, and profile-specific `youtubeSubscriptionsJson`, `youtubeHistoryJson`, `youtubeWatchLaterJson` `youtubePlaylistsJson` and `youtubeSponsorCategoriesJson`. Android checkpoints are contained in the history collection, which retains last-writer-wins semantics. No database migration or new backend endpoints are required. External playback cannot update these checkpoints.
+Private Cloud stores account-wide `youtubeInstanceUrl` and `youtubeSponsorBlockUrl` plus profile-specific `youtubeSubscriptionsJson`, `youtubeHistoryJson`, `youtubeWatchLaterJson`, `youtubePlaylistsJson` and `youtubeSponsorCategoriesJson`. Android checkpoints are contained in the history collection, which retains last-writer-wins semantics. No database migration or new backend endpoints are required. External playback cannot update these checkpoints.
 
 Kids profiles have YouTube disabled unless an adult explicitly enables it. YouTube browsing is not age-filtered by ARVIO; this opt-in grants access to unrestricted videos. Kids cannot modify the instance configuration.
 
 ## Troubleshooting
 
-- SponsorBlock is not skipping: confirm the HTTPS server origin, profile categories, Auto skip setting and that the video has matching submitted segments. A 404 from the lookup means no matching data; verify the device clock and TLS certificate if requests fail. Debug builds log request status and segment count under `ArvioInvidious`; sync diagnostics use `ArvioSponsorBlockSync`. Do not post private server URLs or credentials.
+- SponsorBlock is not skipping: confirm the HTTPS server origin, profile categories, Auto skip setting and that the video has matching submitted segments. A 404 is treated as no matching data; verify the device clock and TLS certificate if requests fail. Debug builds log request status and segment count under `ArvioInvidious`; sync diagnostics use `ArvioSponsorBlockSync`. Do not post private server URLs or credentials.
 - Missing timeline colors: only selected categories with valid segments are displayed. Try a regular video known to contain multiple selected categories. Live streams and videos without segment data do not show SponsorBlock intervals.
 
 - No Web results: verify HTTPS, the public API route and CORS. Look for failed requests in browser developer tools.

@@ -40,6 +40,7 @@ The backend and frontend are separate services behind **one public HTTPS hostnam
 | **Profiles** | Profile-specific add-on/settings synchronization; kids-profile Live TV permission controls and client UI adjustments |
 | **Tracking integrations** | Self-hosted provider credential coordination for supported SIMKL and WeTrakR flows, plus existing client integrations |
 | **Playback improvements** | Source-selection preferences, Start Over behavior, and device-specific audio-effect compatibility handling in modified Android clients |
+| **YouTube via Invidious** | Self-hosted YouTube browsing, synchronized personal libraries, native Android playback, fullscreen controls, and optional SponsorBlock integration. Web opens the external Invidious player. See the [setup guide](docs/invidious-youtube.md). |
 | **Web application** | Browser-based ARVIO with configurable Private Cloud integration and persistent supported provider sessions |
 | **Private Android updates** | Separately identified sideload app, signed release checks, HTTPS manifest, APK integrity verification, and self-hosted downloads |
 | **Operations** | Root Compose configuration, root `.env.example`, automatic PostgreSQL migrations, health checks, and single-hostname routing |
