@@ -38,10 +38,46 @@ Keep the `/watch` page, website catch-all and Companion routes under your existi
 | Manual quality, VP9/AV1/Opus, higher resolutions, HDR | Device/stream dependent | Invidious website controls |
 | Native live streams | Conditional on a compatible HLS manifest | No |
 | Playback checkpoints and resume | Yes | View synchronized Android checkpoints |
+| Fullscreen and start-fullscreen preference | Yes | External website controls |
+| SponsorBlock, category-colored timeline and skip controls | Yes, optional | Not integrated |
 
 On Web, clicking a video opens the configured Invidious watch page in a new tab. Authenticate with the reverse proxy if prompted. Details remains inside ARVIO, with Open in Invidious as the first playback action and Open on YouTube last. External playback does not report progress or completion to ARVIO and does not automatically create a history entry.
 
 On Android, regular videos default to Auto quality. The selector offers compatible stream resolutions reported by Invidious and supported by the device, including up to 2160p where available. H.264/AAC remains the compatibility path. Native media requests use direct HTTPS Google CDN URLs, bounded reads for known media lengths, and restricted redirects. Signed stream URLs are fetched fresh for playback and are not persisted or included in the metadata cache.
+
+### Android playback controls
+
+Reveal the native player controls by tapping the video on mobile or using the TV remote. The fullscreen button toggles immersive playback; Back exits fullscreen before closing the player. Open **YouTube playback options** from the additional button in the native controller (separate from Media3's standard settings gear).
+
+The options include available quality selections, Restart video for regular videos, Start fullscreen, SponsorBlock controls when segments are available, Close, and external playback options. The Start fullscreen preference is saved on the current device and defaults to Off; it is not a Private Cloud setting. Changing quality can depend on the source formats and device capabilities.
+
+## Optional SponsorBlock integration
+
+SponsorBlock supplies community-submitted timestamps for segments within regular YouTube videos. It is optional and disabled until an adult configures a server.
+
+1. Open SponsorBlock in the Android YouTube settings.
+2. Enter the HTTPS origin of a compatible SponsorBlock API, for example `https://sponsor.ajay.app` or your own compatible server. Do not include a path, credentials, query string, or fragment.
+3. Save the server. Open **SponsorBlock categories** in the YouTube screen and select the categories to skip for the current profile. Sponsor is the default; an explicitly empty selection disables skipping for that profile.
+4. Play a regular video with matching community-submitted segments. Selected, validated segments appear as colored intervals on the native seek bar. There is no second timeline. Overlapping categories can appear together.
+
+| Category | API identifier | Timeline color |
+| --- | --- | --- |
+| Sponsor | `sponsor` | Green |
+| Self-promotion | `selfpromo` | Yellow |
+| Interaction reminders | `interaction` | Purple |
+| Intro / intermission | `intro` | Cyan |
+| Outro / end credits | `outro` | Blue |
+| Preview / recap | `preview` | Light pink |
+| Filler / tangents | `filler` | Orange |
+| Non-music sections | `music_offtopic` | Pink |
+
+Automatic skipping starts enabled for each playback session when segments are available. In **YouTube playback options**, toggle Auto skip, choose Skip segment when inside a segment, or choose Undo skip to return to the previous skip position. The per-playback Auto skip toggle is not a synchronized preference. The player displays a brief skip notification. Undo and manual skip require a seekable stream. Live streams are excluded.
+
+The SponsorBlock origin is shared across the connected Private Cloud account; the selected categories are per-profile. Without cloud synchronization, the configuration is local. Only adults can modify these settings. Disabling the server is an explicit setting and synchronizes across supported Android clients. Web continues to use the external Invidious watch page and does not perform native SponsorBlock skipping.
+
+The Android client queries `/api/skipSegments/<hash-prefix>` with selected categories and the skip action, filters the response for the exact video, and validates segment boundaries before seeking. The selected server receives the hash prefix and normal connection metadata; no ARVIO authentication is sent. This is not anonymity. Requests do not follow redirects and are time-limited; unavailable servers, missing segments, and invalid responses do not block playback. SponsorBlock does not remove advertisements delivered by YouTube itself.
+
+If using a reverse proxy for a self-hosted SponsorBlock API, make the lookup endpoint accessible to the Android client without interactive sign-in. Keep administrative endpoints protected. Browser CORS is not required by ARVIO's native SponsorBlock client.
 
 ### Live-stream limitation
 
@@ -58,13 +94,20 @@ If `liveNow` is true and `hlsAvailable` is false, ARVIO cannot start its native 
 
 Search results (60 seconds), video details (120 seconds) and initial channel pages (90 seconds) use bounded in-memory caches per provider/screen. Explicit search, refresh and retry actions clear metadata caches. Continuation pages and native playback resolution are fetched fresh. No background feed polling is added. Thumbnails continue using the platform image-loading/cache behavior and Web lazy loading. Cache expiry does not force a refresh of an already visible screen; use Refresh feed when immediate updates are needed.
 
-Private Cloud stores account-wide `youtubeInstanceUrl` and profile-specific `youtubeSubscriptionsJson`, `youtubeHistoryJson`, `youtubeWatchLaterJson` and `youtubePlaylistsJson`. Android checkpoints are contained in the history collection, which retains last-writer-wins semantics. No database migration or new backend endpoints are required. External playback cannot update these checkpoints.
+Private Cloud stores account-wide `youtubeInstanceUrl` and `youtubeSponsorBlockUrl`, and profile-specific `youtubeSubscriptionsJson`, `youtubeHistoryJson`, `youtubeWatchLaterJson` `youtubePlaylistsJson` and `youtubeSponsorCategoriesJson`. Android checkpoints are contained in the history collection, which retains last-writer-wins semantics. No database migration or new backend endpoints are required. External playback cannot update these checkpoints.
 
 Kids profiles have YouTube disabled unless an adult explicitly enables it. YouTube browsing is not age-filtered by ARVIO; this opt-in grants access to unrestricted videos. Kids cannot modify the instance configuration.
 
 ## Troubleshooting
 
+- SponsorBlock is not skipping: confirm the HTTPS server origin, profile categories, Auto skip setting and that the video has matching submitted segments. A 404 from the lookup means no matching data; verify the device clock and TLS certificate if requests fail. Debug builds log request status and segment count under `ArvioInvidious`; sync diagnostics use `ArvioSponsorBlockSync`. Do not post private server URLs or credentials.
+- Missing timeline colors: only selected categories with valid segments are displayed. Try a regular video known to contain multiple selected categories. Live streams and videos without segment data do not show SponsorBlock intervals.
+
 - No Web results: verify HTTPS, the public API route and CORS. Look for failed requests in browser developer tools.
 - Android media failure: run `adb logcat -s ArvioInvidious:W`. Error codes and rejected redirects remain logged; routine playback-state sampling has been removed. Debug builds may also show selected codec information at level D. Do not share signed media URLs or credentials in logs.
 - Missing higher resolutions or HDR: check the source video, available formats and actual device decoder/display capabilities. Emulators often expose fewer capabilities than physical devices.
 - History not appearing on Web: confirm the same account and active profile, then allow the normal Cloud refresh. Web playback itself does not record history.
+
+## Upgrading an existing Private Cloud deployment
+
+Upgrade the Private Cloud API and Web application from the same release commit as the Android build. The YouTube sync fields reuse existing storage and merge endpoints; no new database schema migration is introduced by this integration. Back up the database and existing encryption keys before upgrading. The Invidious and optional SponsorBlock servers are independent services and are not bundled with ARVIO. See the [release validation checklist](youtube-release-validation.md) before publishing a signed Android update.
