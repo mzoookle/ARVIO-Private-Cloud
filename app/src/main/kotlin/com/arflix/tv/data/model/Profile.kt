@@ -30,11 +30,16 @@ data class Profile(
     // Nullable: profiles saved before it existed decode it as null, read as "oldest".
     val updatedAt: Long? = null,
     // Parent-approved opt-in for Live TV. Null covers older Gson-backed profiles.
-    val allowKidsLiveTv: Boolean? = null
+    val allowKidsLiveTv: Boolean? = null,
+    // Separate parent approval for unrestricted Invidious search. Older profiles default to off.
+    val allowKidsYoutube: Boolean? = null
 ) {
     /** Live TV has no content ratings. For kids it is available only by explicit parent opt-in. */
     val canOpenLiveTv: Boolean
         get() = !isKidsProfile || allowKidsLiveTv == true
+
+    val canOpenYoutube: Boolean
+        get() = !isKidsProfile || allowKidsYoutube == true
 
     /** The age cap this profile enforces, or null for a regular profile. */
     val kidsLevel: KidsAgeLevel?

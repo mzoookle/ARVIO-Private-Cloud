@@ -37,6 +37,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Newspaper
@@ -209,6 +211,7 @@ internal fun shouldShowBottomBar(
         route == "tv" -> true
         route == Screen.News.route -> true
         route == Screen.Music.route -> true
+        route == Screen.Youtube.route -> true
         route == "settings" -> true
         else -> false
     }
@@ -232,6 +235,7 @@ val bottomBarItems = listOf(
     BottomBarItem(R.string.nav_library, Icons.Default.Bookmark, "watchlist", Icons.Outlined.BookmarkBorder),
     BottomBarItem(R.string.topbar_tv, Icons.Default.LiveTv, "tv", Icons.Outlined.LiveTv),
     BottomBarItem(R.string.nav_music, Icons.Default.LibraryMusic, "music", Icons.Outlined.LibraryMusic),
+    BottomBarItem(R.string.youtube_title, Icons.Default.PlayCircle, "youtube", Icons.Outlined.PlayCircle),
 )
 
 /** The tab switch a phone tab follows: Music has its own, apart from the TV one ("music"). */
@@ -274,7 +278,8 @@ fun AppBottomBar(
     val surfaceShape = RectangleShape
 
     val items = bottomBarItems.filter {
-        com.arflix.tv.util.isNavigationSectionVisible(mobileNavigationSection(it.route), NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv)
+        if (it.route == "youtube") YoutubeNavigation.baseUrl.isNotBlank() && !KidsNavigation.hideYoutube
+        else com.arflix.tv.util.isNavigationSectionVisible(mobileNavigationSection(it.route), NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv)
     }
     // Music keeps playing on other screens; Music itself has its own mini player.
     val song by com.arflix.tv.music.MusicNowPlaying.song.collectAsState()

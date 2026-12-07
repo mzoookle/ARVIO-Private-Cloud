@@ -30,6 +30,10 @@ import com.arflix.tv.util.ACCENT_COLOR_KEY
 import com.arflix.tv.util.OLED_BLACK_BACKGROUND_KEY
 import com.arflix.tv.util.SKIP_PROFILE_SELECTION_KEY
 import com.arflix.tv.util.settingsDataStore
+import com.arflix.tv.youtube.YoutubeCloudField
+import com.arflix.tv.youtube.YoutubeCloudKeys
+import com.arflix.tv.youtube.YoutubeInstanceCloud
+import com.arflix.tv.youtube.migrateYoutubeLibraries
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -431,6 +435,11 @@ class CloudSyncRepository @Inject constructor(
         val musicAddonsJson: String? = null,
         /** Missing = legacy client; the string "null" = explicit disconnection. */
         val musicServerConfigJson: String? = null,
+        // Missing fields are from older clients; explicit empty arrays represent deletions.
+        val youtubeSubscriptionsJson: String? = null,
+        val youtubeHistoryJson: String? = null,
+        val youtubeWatchLaterJson: String? = null,
+        val youtubePlaylistsJson: String? = null,
         val musicCollectionsJson: String? = null,
         /** The Music tab's listening history and searches, for its recommendations (JSON). Null keeps local. */
         val musicTasteJson: String? = null,
@@ -627,7 +636,8 @@ class CloudSyncRepository @Inject constructor(
         "dnsProvider", "subtitleAiEnabled", "subtitleAiAutoSelect", "subtitleAiFindBestMatch",
         "subtitlePreloadEnabled", "dolbyVisionCompatEnabled", "subtitleAiApiKey",
         "subtitleAiModel", "subtitleRemoveHearingImpaired", "telegramSearchOnClickOnly",
-        "subtitleHearingSyncV2", "liveAiSubsEnabled", "liveAiSubsAutoStart"
+        "subtitleHearingSyncV2", "liveAiSubsEnabled", "liveAiSubsAutoStart",
+        YoutubeInstanceCloud.FIELD
     )
     // Per-profile fields excluded from the generic merge (handled by their own logic / not values).
     private val profileMergeExclude = setOf("defaultSubtitle", "subtitleSettingsUpdatedAt")
@@ -713,7 +723,7 @@ class CloudSyncRepository @Inject constructor(
             CatalogCloudFields.reconcileSnapshot(localRoot, tsMap, baseMap, capturedTimestamps)
             // A login/disconnect may have happened while the snapshot was being built.
             for (key in tsMap.keys()) {
-                if (com.arflix.tv.music.MusicCloudKeys.isServerField(key) &&
+                if ((com.arflix.tv.music.MusicCloudKeys.isServerField(key) || YoutubeCloudKeys.isField(key)) &&
                     tsMap.optLong(key) > capturedTimestamps.optLong(key) && baseMap.has(key)) {
                     val id = key.removePrefix("p:").substringBefore(':')
                     if (localRoot.optJSONObject("profileSettingsById")?.has(id) == true) {
@@ -721,7 +731,8 @@ class CloudSyncRepository @Inject constructor(
                     }
                 }
             }
-            var changed = false
+            // Capture this global from the same transaction as its version; no stale snapshot race.
+            var changed = YoutubeInstanceCloud.capture(prefs, localRoot, tsMap, baseMap)
             for (key in mergeKeysOf(localRoot)) {
                 val current = mergeFieldValue(localRoot, key)?.toString() ?: continue
                 val base = if (baseMap.has(key)) baseMap.optString(key) else null
@@ -755,13 +766,27 @@ class CloudSyncRepository @Inject constructor(
         for (key in mergeKeysOf(appliedRoot)) {
             mergeFieldValue(appliedRoot, key)?.let { base.put(key, it.toString()) }
         }
+        // A legacy/malformed URL field must not reset the local version or baseline.
+        if (YoutubeInstanceCloud.validated(appliedRoot.opt(YoutubeInstanceCloud.FIELD) as? String) == null) {
+            base.remove(YoutubeInstanceCloud.KEY)
+            ts.remove(YoutubeInstanceCloud.KEY)
+        }
         context.settingsDataStore.edit {
             // A user can edit IPTV while a remote snapshot is being applied.
             // Do not erase its atomic deletion timestamp or its matching baseline.
             val currentTs = it[cloudSyncFieldTsKey]?.let(::JSONObject) ?: JSONObject()
             val currentBase = it[cloudSyncFieldBaseKey]?.let(::JSONObject) ?: JSONObject()
             for (key in currentTs.keys()) {
-                if ((key.startsWith("i:") || key.startsWith("c:") || com.arflix.tv.music.MusicCloudKeys.isServerField(key)) && currentTs.optLong(key) > ts.optLong(key)) {
+                if (key == YoutubeInstanceCloud.KEY) {
+                    val applied = YoutubeInstanceCloud.validated(base.opt(key) as? String)
+                    val current = YoutubeInstanceCloud.validated(currentBase.opt(key) as? String)
+                    if (YoutubeInstanceCloud.otherWins(applied, ts.optLong(key), current, currentTs.optLong(key))) {
+                        ts.put(key, currentTs.get(key))
+                        base.put(key, requireNotNull(current))
+                    }
+                    continue
+                }
+                if ((key.startsWith("i:") || key.startsWith("c:") || com.arflix.tv.music.MusicCloudKeys.isServerField(key) || YoutubeCloudKeys.isField(key)) && currentTs.optLong(key) > ts.optLong(key)) {
                     ts.put(key, currentTs.get(key))
                     if (currentBase.has(key)) base.put(key, currentBase.get(key))
                 }
@@ -802,6 +827,41 @@ class CloudSyncRepository @Inject constructor(
             }
             val bt = baseTs.optLong(key, 0L)
             val ot = otherTs.optLong(key, 0L)
+            if (key == YoutubeInstanceCloud.KEY) {
+                val bv = YoutubeInstanceCloud.validated(mergeFieldValue(base, key) as? String)
+                val ov = YoutubeInstanceCloud.validated(mergeFieldValue(other, key) as? String)
+                if (YoutubeInstanceCloud.otherWins(bv, bt, ov, ot)) {
+                    setMergeFieldValue(base, key, requireNotNull(ov))
+                    mergedTs.put(key, ot)
+                    otherWon.add(key)
+                } else if (bv != null) {
+                    setMergeFieldValue(base, key, bv)
+                    mergedTs.put(key, bt)
+                } else {
+                    base.remove(YoutubeInstanceCloud.FIELD)
+                    mergedTs.remove(key)
+                }
+                continue
+            }
+            // Preserve missing legacy fields and merge initial Phase 3 imports only.
+            if (YoutubeCloudKeys.isField(key)) {
+                val bv = mergeFieldValue(base, key) as? String
+                val ov = mergeFieldValue(other, key) as? String
+                if (bv == null && ov != null) {
+                    setMergeFieldValue(base, key, ov)
+                    mergedTs.put(key, ot)
+                    otherWon.add(key)
+                    continue
+                }
+                if (bv != null && ov != null && bt == 1L && ot == 1L) {
+                    val merged = YoutubeCloudKeys.mergeImports(key, bv, ov)
+                    if (merged != null && merged != bv) {
+                        setMergeFieldValue(base, key, merged)
+                        otherWon.add(key)
+                    }
+                    continue
+                }
+            }
             if (ot > bt) {
                 val v = mergeFieldValue(other, key)
                 if (v != null) {
@@ -830,9 +890,10 @@ class CloudSyncRepository @Inject constructor(
     suspend fun buildCloudSnapshotJson(): String = withContext(Dispatchers.IO) { buildCloudSnapshotJsonOffMain() }
 
     private suspend fun buildCloudSnapshotJsonOffMain(): String {
+        val profiles = profileRepository.getProfiles()
+        migrateYoutubeLibraries(context, profiles.map { it.id })
         val prefs = context.settingsDataStore.data.first()
         val root = JSONObject()
-        val profiles = profileRepository.getProfiles()
         val globalDnsProvider = prefs[globalDnsProviderKey] ?: prefs[dnsProviderKey()] ?: "system"
 
         // Per-profile settings
@@ -911,6 +972,10 @@ class CloudSyncRepository @Inject constructor(
                         kidsCatalogApprovals = prefs[KidsTrustedCatalogs.approvalsKey(profile.id)]?.sorted(),
                         musicAddonsJson = prefs[com.arflix.tv.music.MusicCloudKeys.addons(profile.id)],
                         musicServerConfigJson = prefs[com.arflix.tv.music.MusicCloudKeys.server(profile.id)],
+                        youtubeSubscriptionsJson = prefs[YoutubeCloudKeys.key(profile.id, YoutubeCloudField.SUBSCRIPTIONS)],
+                        youtubeHistoryJson = prefs[YoutubeCloudKeys.key(profile.id, YoutubeCloudField.HISTORY)],
+                        youtubeWatchLaterJson = prefs[YoutubeCloudKeys.key(profile.id, YoutubeCloudField.WATCH_LATER)],
+                        youtubePlaylistsJson = prefs[YoutubeCloudKeys.key(profile.id, YoutubeCloudField.PLAYLISTS)],
                         musicCollectionsJson = prefs[com.arflix.tv.music.MusicCloudKeys.collections(profile.id)],
                         musicTasteJson = prefs[com.arflix.tv.music.MusicCloudKeys.taste(profile.id)],
                         sportsFollowsJson = prefs[SportsCloudKeys.follows(profile.id)],
@@ -1954,6 +2019,10 @@ class CloudSyncRepository @Inject constructor(
                         state.musicServerConfigJson?.let {
                             com.arflix.tv.music.MusicCloudKeys.restoreServer(prefs, profileId, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject())
                         }
+                        state.youtubeSubscriptionsJson?.let { YoutubeCloudKeys.restore(prefs, profileId, YoutubeCloudField.SUBSCRIPTIONS, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject()) }
+                        state.youtubeHistoryJson?.let { YoutubeCloudKeys.restore(prefs, profileId, YoutubeCloudField.HISTORY, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject()) }
+                        state.youtubeWatchLaterJson?.let { YoutubeCloudKeys.restore(prefs, profileId, YoutubeCloudField.WATCH_LATER, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject()) }
+                        state.youtubePlaylistsJson?.let { YoutubeCloudKeys.restore(prefs, profileId, YoutubeCloudField.PLAYLISTS, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject()) }
                         state.musicAddonsJson?.let { prefs[com.arflix.tv.music.MusicCloudKeys.addons(profileId)] = it }
                         state.musicCollectionsJson?.let { prefs[com.arflix.tv.music.MusicCloudKeys.collections(profileId)] = it }
                         state.musicTasteJson?.let { prefs[com.arflix.tv.music.MusicCloudKeys.taste(profileId)] = it }
@@ -2067,6 +2136,11 @@ class CloudSyncRepository @Inject constructor(
             }
             restoredDnsProvider?.let { OkHttpProvider.setDnsProvider(OkHttpProvider.parseDnsProvider(it)) }
             restoredCustomUserAgent?.let { OkHttpProvider.setCustomUserAgent(it) }
+        }
+        if (root.has(YoutubeInstanceCloud.FIELD)) {
+            context.settingsDataStore.edit { prefs ->
+                YoutubeInstanceCloud.restore(prefs, root)
+            }
         }
         if (root.has("skipProfileSelection")) {
             context.settingsDataStore.edit { prefs ->

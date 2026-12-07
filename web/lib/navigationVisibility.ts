@@ -12,7 +12,7 @@ export function navigationSectionVisible( section: string, hidden: unknown, isKi
     .includes(section as OptionalNavigationSection)
     && !(isKids && (
       (section === "tv" && !allowKidsLiveTv) ||
-      section === "music"
+      section === "music" || section === "youtube"
     ));
 }
 

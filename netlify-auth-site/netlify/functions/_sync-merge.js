@@ -22,7 +22,7 @@ const GLOBAL_MERGE_KEYS = [
   "dnsProvider", "subtitleAiEnabled", "subtitleAiAutoSelect", "subtitleAiFindBestMatch",
   "subtitlePreloadEnabled", "dolbyVisionCompatEnabled", "subtitleAiApiKey",
   "subtitleAiModel", "subtitleRemoveHearingImpaired", "telegramSearchOnClickOnly",
-  "subtitleHearingSyncV2"
+  "subtitleHearingSyncV2", "youtubeInstanceUrl"
 ];
 // Android: profileMergeExclude. defaultSubtitle follows subtitleSettingsUpdatedAt.
 const PROFILE_MERGE_EXCLUDE = new Set(["defaultSubtitle", "subtitleSettingsUpdatedAt"]);
@@ -225,12 +225,36 @@ function mergeTimestampedSettings(storedPayload, incoming) {
   const isActive = (id) => !activeIds || activeIds.has(id);
   const keepIncomingTs = new Set();
   const output = { ...incoming };
+  // The URL and its version must move together, even if an older client uploads
+  // the timestamp map without knowing the actual setting. Empty is an explicit disable.
+  let youtubeInstanceVersion = null;
 
   if (isPlainObject(stored.addonMetadataByKey) && !hasOwn(output, "addonMetadataByKey")) {
     output.addonMetadataByKey = stored.addonMetadataByKey;
   }
 
   for (const key of GLOBAL_MERGE_KEYS) {
+    if (key === "youtubeInstanceUrl") {
+      const field = `g:${key}`;
+      const oldValue = typeof stored[key] === "string" ? stored[key] : null;
+      const newValue = typeof incoming[key] === "string" ? incoming[key] : null;
+      const oldTs = tsOf(storedTs, field);
+      const newTs = tsOf(incomingTs, field);
+      // Same tie-break as Android: explicit disable, then stable string ordering.
+      const storedWins = oldValue !== null && (newValue === null || oldTs > newTs ||
+        (oldTs === newTs && oldValue !== newValue &&
+          (oldValue === "" || (newValue !== "" && oldValue > newValue))));
+      if (storedWins) {
+        output[key] = oldValue;
+        youtubeInstanceVersion = oldTs;
+      } else if (newValue !== null) {
+        output[key] = newValue;
+        youtubeInstanceVersion = newTs;
+      } else {
+        delete output[key];
+      }
+      continue;
+    }
     if (!hasOwn(stored, key)) {
       // Nothing to restore: the pushed value stays, and so does its timestamp.
       if (tsOf(storedTs, `g:${key}`) > tsOf(incomingTs, `g:${key}`) && hasOwn(incoming, key)) keepIncomingTs.add(`g:${key}`);
@@ -343,6 +367,8 @@ function mergeTimestampedSettings(storedPayload, incoming) {
     for (const key of keepIncomingTs) {
       if (!hasOwn(incomingTs, key)) delete mergedTs[key];
     }
+    if (youtubeInstanceVersion === null) delete mergedTs["g:youtubeInstanceUrl"];
+    else mergedTs["g:youtubeInstanceUrl"] = youtubeInstanceVersion;
     output.fieldUpdatedAt = mergedTs;
   }
   return output;

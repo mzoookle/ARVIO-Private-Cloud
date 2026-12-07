@@ -93,7 +93,8 @@ class ProfileRepository @Inject constructor(
         isKidsProfile: Boolean = false,
         kidsAgeLevel: String? = null,
         parentPin: String? = null,
-        allowKidsLiveTv: Boolean = false
+        allowKidsLiveTv: Boolean = false,
+        allowKidsYoutube: Boolean = false
     ): Profile {
         val profile = Profile(
             name = name,
@@ -102,6 +103,7 @@ class ProfileRepository @Inject constructor(
             isKidsProfile = isKidsProfile,
             kidsAgeLevel = kidsAgeLevel,
             allowKidsLiveTv = isKidsProfile && allowKidsLiveTv,
+            allowKidsYoutube = isKidsProfile && allowKidsYoutube,
             parentPin = parentPin,
             updatedAt = System.currentTimeMillis()
         )

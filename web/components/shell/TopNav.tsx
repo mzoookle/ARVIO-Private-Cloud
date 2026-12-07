@@ -2,10 +2,11 @@
 import { useTranslation } from "@/lib/i18n";
 
 
-import { BadgeCheck, Bookmark, Home, Music2, Search, Settings, Tv } from "lucide-react";
+import { BadgeCheck, Bookmark, Home, Music2, Search, Settings, Tv, Youtube } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAppPick } from "@/lib/store";
 import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
+import { useYoutubeOrigin } from "@/lib/youtube/config";
 import { navigationSectionVisible } from "@/lib/navigationVisibility";
 import { ProfileAvatarVisual } from "@/components/profile/ProfileAvatar";
 import type { NavSection } from "@/lib/types";
@@ -20,7 +21,8 @@ const nav = [
   { id: "search", label: "Search", icon: Search },
   { id: "watchlist", label: "Library", icon: Bookmark },
   { id: "tv", label: "TV", icon: Tv },
-  { id: "music", label: "Music", icon: Music2 }
+  { id: "music", label: "Music", icon: Music2 },
+  { id: "youtube", label: "YouTube", icon: Youtube }
 ] satisfies Array<{ id: NavSection; label: string; icon: typeof Home }>;
 
 export function TopNav() {
@@ -41,7 +43,8 @@ export function TopNav() {
   const [scrolled, setScrolled] = useState(false);
   const barRef = useRef<HTMLElement>(null);
   // Live TV is hidden for kids unless explicitly enabled by their parent (Android parity).
-  const visibleNav = nav.filter((item) => navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile)));
+  const youtubeOrigin = useYoutubeOrigin();
+  const visibleNav = nav.filter((item) => (item.id !== "youtube" || (!!youtubeOrigin && !!activeProfile && !activeProfile.isKidsProfile)) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile)));
   const navFocus = useRef<{ button: HTMLButtonElement; container: HTMLElement } | null>(null);
   const visibleNavKey = visibleNav.map((item) => item.id).join("|");
   const rememberNavFocus = (event: React.FocusEvent<HTMLButtonElement>) => {

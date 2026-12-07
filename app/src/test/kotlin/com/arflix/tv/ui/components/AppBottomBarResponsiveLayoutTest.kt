@@ -44,9 +44,9 @@ class AppBottomBarResponsiveLayoutTest {
         assertThat(navigationRailCutoutInsetPx(0, 44, 0, 0, LayoutDirection.Rtl)).isEqualTo(0)
     }
 
-    @Test fun phoneBarKeepsFiveTabsAndMovesNewsAndSettingsBehindTheAvatar() {
+    @Test fun phoneBarDeclaresOptionalYoutubeTabAndMovesNewsAndSettingsBehindTheAvatar() {
         assertThat(bottomBarItems.map { it.route })
-            .containsExactly("home", "search", "watchlist", "tv", "music").inOrder()
+            .containsExactly("home", "search", "watchlist", "tv", "music", "youtube").inOrder()
         assertThat(railSettingsItem.route).isEqualTo("settings")
         assertThat(mobileAccountActions(emptySet(), isKids = false)).containsExactly(
             MobileAccountAction.SWITCH_PROFILE, MobileAccountAction.NEWS, MobileAccountAction.SETTINGS).inOrder()

@@ -97,6 +97,7 @@ sealed class Screen(val route: String) {
     data object Watchlist : Screen("watchlist")
     data object News : Screen("news")
     data object Music : Screen("music")
+    data object Youtube : Screen("youtube")
     data object CollectionDetails : Screen(
         "collections/{catalogId}?serviceRow={serviceRow}&serviceFilter={serviceFilter}"
     ) {
@@ -252,9 +253,12 @@ fun AppNavigation(
     val isKidsProfile = currentProfile?.isKidsProfile == true
     // Keep parental permission for TV separate from the kids-only News/Music restriction.
     val hideLiveTvForKids = currentProfile?.canOpenLiveTv == false
+    val hideYoutube = currentProfile?.canOpenYoutube != true
+    var showYoutubeSetup by remember(currentProfile?.id) { mutableStateOf(false) }
     SideEffect {
         KidsNavigation.isKidsProfile = isKidsProfile
         KidsNavigation.hideLiveTv = hideLiveTvForKids
+        KidsNavigation.hideYoutube = hideYoutube
     }
     // The tab a Details page was opened from, so its top bar highlights that tab, not Home.
     val topLevelRoute = navController.currentBackStackEntryAsState().value?.destination?.route?.substringBefore('?')
@@ -265,7 +269,8 @@ fun AppNavigation(
     val navigateTopLevel: (String) -> Unit = navigate@{ route ->
         val destination = route.substringBefore('?')
         if (hideLiveTvForKids && destination == "tv") return@navigate
-        if (isKidsProfile && destination != "tv" && destination in com.arflix.tv.util.KIDS_HIDDEN_NAVIGATION_SECTIONS) return@navigate
+        if (destination == "youtube" && (hideYoutube || com.arflix.tv.ui.components.YoutubeNavigation.baseUrl.isBlank())) return@navigate
+        if (isKidsProfile && destination != "tv" && destination != "youtube" && destination in com.arflix.tv.util.KIDS_HIDDEN_NAVIGATION_SECTIONS) return@navigate
         if (route.substringBefore('?') == "tv" && navController.currentDestination?.route?.startsWith("tv") != true) {
             com.arflix.tv.ui.screens.tv.live.LiveTvStartup.markFreshVisit()
         }
@@ -278,6 +283,12 @@ fun AppNavigation(
         }
     }
 
+    SideEffect {
+        com.arflix.tv.ui.components.YoutubeNavigation.open = { navigateTopLevel(Screen.Youtube.route) }
+        com.arflix.tv.ui.components.YoutubeNavigation.configure = {
+            if (currentProfile != null && !isKidsProfile) showYoutubeSetup = true
+        }
+    }
     SideEffect { com.arflix.tv.ui.components.NewsNavigation.open = { navigateTopLevel(Screen.News.route) } }
     SideEffect {
         com.arflix.tv.ui.components.MusicNavigation.open = {
@@ -308,6 +319,10 @@ fun AppNavigation(
     }
 
     val touchNav = com.arflix.tv.util.LocalDeviceType.current.isTouchDevice()
+    // The setup is a dialog, independent of tab visibility and the restored TV navigation stack.
+    if (showYoutubeSetup && currentProfile != null && !isKidsProfile) {
+        com.arflix.tv.ui.screens.youtube.YoutubeSetupDialog(touch = touchNav, onDismiss = { showYoutubeSetup = false })
+    }
     Box(Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
@@ -464,6 +479,33 @@ fun AppNavigation(
                     },
                     onBack = { navigateHome() }
                 )
+            }
+        }
+
+        composable(Screen.Youtube.route) {
+            if (currentProfile == null || hideYoutube || com.arflix.tv.ui.components.YoutubeNavigation.baseUrl.isBlank()) {
+                LaunchedEffect(Unit) { navigateHome() }
+            } else {
+                NavigationRailScreen(navigationRailInset, bottomInset = navigationRailBottomInset) {
+                    com.arflix.tv.ui.screens.youtube.YoutubeScreen(
+                        touch = touchNav,
+                        currentProfile = currentProfile,
+                        onNavigate = { item ->
+                            when (item) {
+                                com.arflix.tv.ui.components.SidebarItem.HOME -> navigateHome()
+                                com.arflix.tv.ui.components.SidebarItem.SEARCH -> navigateTopLevel(Screen.Search.route)
+                                com.arflix.tv.ui.components.SidebarItem.WATCHLIST -> navigateTopLevel(Screen.Watchlist.route)
+                                com.arflix.tv.ui.components.SidebarItem.TV -> navigateTopLevel(Screen.Tv.createRoute())
+                                com.arflix.tv.ui.components.SidebarItem.NEWS -> navigateTopLevel(Screen.News.route)
+                                com.arflix.tv.ui.components.SidebarItem.MUSIC -> navigateTopLevel(Screen.Music.route)
+                                com.arflix.tv.ui.components.SidebarItem.SETTINGS -> navigateTopLevel(Screen.Settings.route)
+                                com.arflix.tv.ui.components.SidebarItem.YOUTUBE -> Unit
+                                null -> { onSwitchProfile(); navController.navigateToProfileSelection() }
+                            }
+                        },
+                        onBack = { navigateHome() },
+                    )
+                }
             }
         }
 
@@ -975,7 +1017,7 @@ private fun <T> navTween(ms: Int) =
     androidx.compose.animation.core.tween<T>(ms, easing = androidx.compose.animation.core.FastOutSlowInEasing)
 
 /** The tab destinations; moving between them is a crossfade, never a zoom. */
-private val TopLevelRoutes = setOf("home", "search", "watchlist", "tv", "music", "news", "settings", "profile_selection", "player", "login")
+private val TopLevelRoutes = setOf("home", "search", "watchlist", "tv", "music", "youtube", "news", "settings", "profile_selection", "player", "login")
 
 internal fun isTopLevelRoute(route: String?): Boolean =
     route == null || route.substringBefore('?').substringBefore('/') in TopLevelRoutes
