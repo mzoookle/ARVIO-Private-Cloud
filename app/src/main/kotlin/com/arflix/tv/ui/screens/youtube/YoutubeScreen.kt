@@ -66,6 +66,9 @@ fun YoutubeScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarI
 private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarItem?) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val base = YoutubeNavigation.baseUrl
+    val sponsorOrigin by remember(context.applicationContext) { youtubeSponsorOrigin(context) }.collectAsState(initial = "")
+    var sponsorCategoriesOpen by remember { mutableStateOf(false) }
+    var sponsorSettingsOpen by remember { mutableStateOf(false) }
     val store = remember(context.applicationContext, currentProfile.id) { YoutubeLibraryStore(context, currentProfile.id) }
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<YoutubeLibrary?>(null) }
@@ -206,7 +209,11 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                     YoutubeField(query, { query = it.take(200) }, stringResource(R.string.youtube_search), accent, Modifier.focusRequester(firstFocus), ImeAction.Search, touch, submit)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         YoutubeButton(stringResource(R.string.invidious_search_button), accent, enabled = query.isNotBlank()) { submit() }
-                        if (!currentProfile.isKidsProfile) YoutubeButton(stringResource(R.string.youtube_settings), accent) { YoutubeNavigation.configure() }
+                        if (!currentProfile.isKidsProfile) {
+                            YoutubeButton(stringResource(R.string.youtube_settings), accent) { YoutubeNavigation.configure() }
+                            YoutubeButton(stringResource(R.string.invidious_sponsorblock_settings), accent) { sponsorSettingsOpen = true }
+                            if (sponsorOrigin.isNotBlank() && library != null) YoutubeButton(stringResource(R.string.invidious_sponsorblock_categories), accent) { sponsorCategoriesOpen = true }
+                        }
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         YoutubeButton(stringResource(R.string.invidious_section_search), accent) { section = YoutubeSection.SEARCH }
@@ -365,6 +372,16 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         title = { Text(stringResource(R.string.invidious_delete_playlist)) },
         confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.deletePlaylist(id) }; confirmDelete = null } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmDelete = null } }) }
+    if (sponsorSettingsOpen && !currentProfile.isKidsProfile) {
+        YoutubeSponsorSetupDialog(touch, onDismiss = { sponsorSettingsOpen = false })
+    }
+    if (sponsorCategoriesOpen && !currentProfile.isKidsProfile && library != null) {
+        YoutubeSponsorCategoriesDialog(library?.sponsorCategories ?: defaultYoutubeSponsorCategories, touch, accent,
+            onDismiss = { sponsorCategoriesOpen = false }) { categories ->
+            mutate { it.copy(sponsorCategories = categories) }
+            sponsorCategoriesOpen = false
+        }
+    }
     selectedVideo?.let { video ->
         if (provider != null && currentProfile.canOpenYoutube && (library != null || libraryError)) {
             val initialPosition = remember(video.id) { library?.history?.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
@@ -376,10 +393,85 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 onWatchPage = { selectedVideo = null; open(provider.watchUrl(video), false) },
                 onExternalApp = { selectedVideo = null; open(youtubeExternalUrl(video), true) },
                 initialPositionMs = initialPosition,
+                sponsorOrigin = sponsorOrigin,
+                sponsorCategories = library?.sponsorCategories ?: defaultYoutubeSponsorCategories,
                 onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
             )
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun YoutubeSponsorSetupDialog(touch: Boolean, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val accent = resolveAccentColor(fallback = Color.White)
+    val origin by remember(context.applicationContext) { youtubeSponsorOrigin(context) }.collectAsState(initial = "")
+    var input by rememberSaveable { mutableStateOf("") }
+    var edited by rememberSaveable { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val normalized = normalizeSponsorOrigin(input)
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    LaunchedEffect(origin) { if (!edited && !saving) input = origin }
+    fun save(value: String) {
+        if (saving) return
+        saving = true; error = false; keyboard?.hide()
+        scope.launch {
+            try { saveYoutubeSponsorOrigin(context, value); onDismiss() }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { error = true }
+            finally { saving = false }
+        }
+    }
+    YoutubeAlertDialog(accent = accent, onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text(stringResource(R.string.invidious_sponsorblock_settings)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.invidious_sponsorblock_hint))
+                YoutubeField(input, { if (!saving) { edited = true; input = it.take(512); error = false } }, stringResource(R.string.invidious_sponsorblock_url),
+                    accent, Modifier.focusRequester(focus), ImeAction.Done, touch) { normalized?.let(::save) }
+                if (input.isNotBlank() && normalized == null) Text(stringResource(R.string.invidious_sponsorblock_invalid), color = MaterialTheme.colorScheme.error)
+                if (error) Text(stringResource(R.string.youtube_save_failed), color = MaterialTheme.colorScheme.error)
+            }
+        },
+        confirmButton = { YoutubeButton(stringResource(R.string.youtube_save), accent, enabled = !saving && normalized != null) { normalized?.let(::save) } },
+        dismissButton = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (origin.isNotBlank()) YoutubeButton(stringResource(R.string.invidious_sponsorblock_disable), accent, enabled = !saving) { save("") }
+                YoutubeButton(stringResource(R.string.youtube_cancel), accent, enabled = !saving, onClick = onDismiss)
+            }
+        })
+    LaunchedEffect(touch) { if (!touch) { withFrameNanos { }; runCatching { focus.requestFocus() } } }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YoutubeSponsorCategoriesDialog(initial: Set<String>, touch: Boolean, accent: Color,
+                                          onDismiss: () -> Unit, onSave: (Set<String>) -> Unit) {
+    var selected by remember { mutableStateOf(initial) }
+    val focus = remember { FocusRequester() }
+    val labels = listOf(R.string.invidious_sb_sponsor, R.string.invidious_sb_selfpromo, R.string.invidious_sb_interaction,
+        R.string.invidious_sb_intro, R.string.invidious_sb_outro, R.string.invidious_sb_preview, R.string.invidious_sb_filler, R.string.invidious_sb_music)
+    YoutubeAlertDialog(accent = accent, onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.invidious_sponsorblock_categories)) },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.invidious_sponsorblock_categories_hint))
+                youtubeSponsorCategories.forEachIndexed { index, category ->
+                    Box(if (index == 0) Modifier.focusRequester(focus) else Modifier) {
+                        YoutubeButton((if (category in selected) "✓ " else "○ ") + stringResource(labels[index]), accent) {
+                            selected = if (category in selected) selected - category else selected + category
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { YoutubeButton(stringResource(R.string.invidious_sb_save_categories), accent) { onSave(canonicalSponsorCategories(selected)) } },
+        dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent, onClick = onDismiss) })
+    LaunchedEffect(touch) { if (!touch) { withFrameNanos { }; runCatching { focus.requestFocus() } } }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

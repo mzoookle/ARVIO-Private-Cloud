@@ -22,7 +22,7 @@ const GLOBAL_MERGE_KEYS = [
   "dnsProvider", "subtitleAiEnabled", "subtitleAiAutoSelect", "subtitleAiFindBestMatch",
   "subtitlePreloadEnabled", "dolbyVisionCompatEnabled", "subtitleAiApiKey",
   "subtitleAiModel", "subtitleRemoveHearingImpaired", "telegramSearchOnClickOnly",
-  "subtitleHearingSyncV2", "youtubeInstanceUrl"
+  "subtitleHearingSyncV2", "youtubeInstanceUrl", "youtubeSponsorBlockUrl"
 ];
 // Android: profileMergeExclude. defaultSubtitle follows subtitleSettingsUpdatedAt.
 const PROFILE_MERGE_EXCLUDE = new Set(["defaultSubtitle", "subtitleSettingsUpdatedAt"]);
@@ -227,17 +227,30 @@ function mergeTimestampedSettings(storedPayload, incoming) {
   const output = { ...incoming };
   // The URL and its version must move together, even if an older client uploads
   // the timestamp map without knowing the actual setting. Empty is an explicit disable.
-  let youtubeInstanceVersion = null;
+  const youtubeInstanceVersions = {};
+  const sponsorCategoryVersions = {};
 
   if (isPlainObject(stored.addonMetadataByKey) && !hasOwn(output, "addonMetadataByKey")) {
     output.addonMetadataByKey = stored.addonMetadataByKey;
   }
 
   for (const key of GLOBAL_MERGE_KEYS) {
-    if (key === "youtubeInstanceUrl") {
+    if (key === "youtubeInstanceUrl" || key === "youtubeSponsorBlockUrl") {
+      youtubeInstanceVersions[key] = null;
       const field = `g:${key}`;
-      const oldValue = typeof stored[key] === "string" ? stored[key] : null;
-      const newValue = typeof incoming[key] === "string" ? incoming[key] : null;
+      const validated = (value) => {
+        if (typeof value !== "string") return null;
+        if (key !== "youtubeSponsorBlockUrl" || value === "") return value;
+        if (!/^https:\/\//i.test(value) || /[\s\\?#]/.test(value) || value.length > 512) return null;
+        const authority = value.slice(value.indexOf("://") + 3).replace(/\/$/, "");
+        if (!authority || authority.includes("/") || authority.includes("@")) return null;
+        try {
+          const url = new URL(value);
+          return url.protocol === "https:" && !url.username && !url.password && url.pathname === "/" ? url.origin : null;
+        } catch { return null; }
+      };
+      const oldValue = validated(stored[key]);
+      const newValue = validated(incoming[key]);
       const oldTs = tsOf(storedTs, field);
       const newTs = tsOf(incomingTs, field);
       // Same tie-break as Android: explicit disable, then stable string ordering.
@@ -246,10 +259,10 @@ function mergeTimestampedSettings(storedPayload, incoming) {
           (oldValue === "" || (newValue !== "" && oldValue > newValue))));
       if (storedWins) {
         output[key] = oldValue;
-        youtubeInstanceVersion = oldTs;
+        youtubeInstanceVersions[key] = oldTs;
       } else if (newValue !== null) {
         output[key] = newValue;
-        youtubeInstanceVersion = newTs;
+        youtubeInstanceVersions[key] = newTs;
       } else {
         delete output[key];
       }
@@ -316,6 +329,36 @@ function mergeTimestampedSettings(storedPayload, incoming) {
     if (changed) output.profileSettingsById = next;
   }
 
+  // Preserve category value/version as a pair, including uploads from older clients
+  // that carry a timestamp but omit the new setting. Empty array means skip nothing.
+  const categoryField = "youtubeSponsorCategoriesJson";
+  const validCategories = new Set(["sponsor", "selfpromo", "interaction", "intro", "outro", "preview", "filler", "music_offtopic"]);
+  const categoryValue = (raw) => {
+    if (typeof raw !== "string" || raw.length > 2048) return null;
+    try {
+      const list = JSON.parse(raw)?.sponsorCategories;
+      return Array.isArray(list) && list.every(v => validCategories.has(v)) ? raw : null;
+    } catch { return null; }
+  };
+  if (isPlainObject(output.profileSettingsById)) {
+    const next = { ...output.profileSettingsById };
+    for (const [id, profile] of Object.entries(next)) {
+      if (!isActive(id) || !isPlainObject(profile)) continue;
+      const key = `p:${id}:${categoryField}`;
+      const old = categoryValue(storedSettings?.[id]?.[categoryField]);
+      const fresh = categoryValue(incomingSettings?.[id]?.[categoryField]);
+      if (old === null && fresh === null && !hasOwn(profile, categoryField) &&
+          !hasOwn(storedTs, key) && !hasOwn(incomingTs, key)) continue;
+      const useOld = old !== null && (fresh === null || tsOf(storedTs, key) > tsOf(incomingTs, key));
+      const chosen = useOld ? old : fresh;
+      const copy = { ...profile };
+      if (chosen === null) delete copy[categoryField]; else copy[categoryField] = chosen;
+      next[id] = copy;
+      sponsorCategoryVersions[key] = chosen === null ? null : tsOf(useOld ? storedTs : incomingTs, key);
+    }
+    output.profileSettingsById = next;
+  }
+
   const metadataMap = output.addonMetadataByKey || stored.addonMetadataByKey;
   for (const field of CATALOG_FIELDS) {
     const storedMap = stored[field];
@@ -367,8 +410,14 @@ function mergeTimestampedSettings(storedPayload, incoming) {
     for (const key of keepIncomingTs) {
       if (!hasOwn(incomingTs, key)) delete mergedTs[key];
     }
-    if (youtubeInstanceVersion === null) delete mergedTs["g:youtubeInstanceUrl"];
-    else mergedTs["g:youtubeInstanceUrl"] = youtubeInstanceVersion;
+    for (const [key, version] of Object.entries(youtubeInstanceVersions)) {
+      if (version === null) delete mergedTs[`g:${key}`];
+      else mergedTs[`g:${key}`] = version;
+    }
+    for (const [key, version] of Object.entries(sponsorCategoryVersions)) {
+      if (version === null) delete mergedTs[key];
+      else mergedTs[key] = version;
+    }
     output.fieldUpdatedAt = mergedTs;
   }
   return output;

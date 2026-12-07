@@ -372,6 +372,7 @@ internal const val EXTERNAL_PLAYER_ROW = 67
 /** Settings > Appearance: show or hide the Music tab. */
 internal const val MUSIC_TAB_ROW = 68
 internal const val YOUTUBE_SETUP_ROW = 79
+internal const val SPONSORBLOCK_SETUP_ROW = 80
 
 /** Optional tabs whose switch sits on the tab's own settings page, not under Interface. */
 private val MOBILE_OWN_PAGE_SECTIONS = setOf("news", "music", "music_phone")
@@ -430,7 +431,7 @@ internal fun tvGeneralRowsForSection(section: String): List<Int> {
                 VOD_BUFFER_ROW, LIVE_BUFFER_ROW, 53, 54, 60)
         // Keep the TV navigation toggle visible for kids; disable it until a parent
         // enables Live TV on that profile. Music and News remain adult-only.
-        "appearance" -> (if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(YOUTUBE_SETUP_ROW)) +
+        "appearance" -> (if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(YOUTUBE_SETUP_ROW, SPONSORBLOCK_SETUP_ROW)) +
             listOf(17, 49, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57, 58, 59) +
             (if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(MUSIC_TAB_ROW))
         "news" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(NEWS_TAB_ROW, 62, 63)
@@ -861,6 +862,11 @@ fun SettingsScreen(
     if (!isTouchDevice && showTvYoutubeSetup && canConfigureYoutube) {
         com.arflix.tv.ui.screens.youtube.YoutubeSetupDialog(touch = false, onDismiss = { showTvYoutubeSetup = false })
     }
+    var showTvSponsorSetup by remember(currentProfile?.id, canConfigureYoutube) { mutableStateOf(false) }
+    val openTvSponsorSetup: () -> Unit = { if (canConfigureYoutube) showTvSponsorSetup = true }
+    if (!isTouchDevice && showTvSponsorSetup && canConfigureYoutube) {
+        com.arflix.tv.ui.screens.youtube.YoutubeSponsorSetupDialog(touch = false, onDismiss = { showTvSponsorSetup = false })
+    }
     var showQualityFilterEditor by remember { mutableStateOf(false) }
     var editingQualityFilterId by remember { mutableStateOf<String?>(null) }
     var qualityFilterDeviceName by remember { mutableStateOf("") }
@@ -1182,6 +1188,7 @@ fun SettingsScreen(
         newsDialog != null ||
         showMusicSources ||
         showTvYoutubeSetup ||
+        showTvSponsorSetup ||
         showQualityFilterEditor ||
         showCredits || showPlaybackCompatibility ||
         addonConfigureTarget != null ||
@@ -1685,6 +1692,7 @@ fun SettingsScreen(
                                                 62 -> newsDialog = com.arflix.tv.ui.screens.news.NewsSettingsDialog.TOPICS
                                                 63 -> newsDialog = com.arflix.tv.ui.screens.news.NewsSettingsDialog.SOURCES
                                                 YOUTUBE_SETUP_ROW -> openTvYoutubeSetup()
+                                                SPONSORBLOCK_SETUP_ROW -> openTvSponsorSetup()
                                                 MUSIC_SOURCES_ROW -> showMusicSources = true
                                                 MUSIC_CACHE_ROW -> musicSourcesViewModel.clearCache()
                                                 in 56..58, NEWS_TAB_ROW, MUSIC_TAB_ROW, MUSIC_PHONE_TAB_ROW -> {
@@ -2434,6 +2442,7 @@ fun SettingsScreen(
                             musicSourcesSummary = com.arflix.tv.ui.screens.music.musicSourcesSummary(musicLibrary),
                             onMusicSourcesClick = { showMusicSources = true },
                             onYoutubeSetupClick = openTvYoutubeSetup,
+                            onSponsorSetupClick = openTvSponsorSetup,
                             musicCacheSize = com.arflix.tv.ui.screens.music.musicCacheSize(musicCacheBytes),
                             musicCacheDescription = com.arflix.tv.ui.screens.music.musicCacheDescription(musicSourcesViewModel.cacheLimitBytes),
                             onMusicCacheClear = musicSourcesViewModel::clearCache
@@ -6227,6 +6236,11 @@ private fun MobileSettingsSubPage(
                         MobileSettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_setup),
                             subtitle = stringResource(R.string.youtube_setup_hint), value = null,
                             onClick = { com.arflix.tv.ui.components.YoutubeNavigation.configure() })
+                        var showSponsorSetup by remember { mutableStateOf(false) }
+                        MobileSettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.invidious_sponsorblock_settings),
+                            subtitle = stringResource(R.string.invidious_sponsorblock_hint), value = null,
+                            onClick = { showSponsorSetup = true })
+                        if (showSponsorSetup) com.arflix.tv.ui.screens.youtube.YoutubeSponsorSetupDialog(touch = true, onDismiss = { showSponsorSetup = false })
                     }
                     com.arflix.tv.util.OPTIONAL_NAVIGATION_SECTIONS
                         // News and Music have dedicated settings pages; the TV tab stays visible (but locked for kids).
@@ -7521,6 +7535,7 @@ private fun TvGeneralSettingsRows(
     musicSourcesSummary: String = "",
     onMusicSourcesClick: () -> Unit = {},
     onYoutubeSetupClick: () -> Unit = {},
+    onSponsorSetupClick: () -> Unit = {},
     musicCacheSize: String = "",
     musicCacheDescription: String = "",
     onMusicCacheClear: () -> Unit = {}
@@ -7551,6 +7566,9 @@ private fun TvGeneralSettingsRows(
                 YOUTUBE_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_setup),
                     subtitle = stringResource(R.string.youtube_setup_hint), value = null,
                     isFocused = focusedIndex == localIndex, onClick = onYoutubeSetupClick, modifier = Modifier.settingsFocusSlot(localIndex))
+                SPONSORBLOCK_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.invidious_sponsorblock_settings),
+                    subtitle = stringResource(R.string.invidious_sponsorblock_hint), value = null,
+                    isFocused = focusedIndex == localIndex, onClick = onSponsorSetupClick, modifier = Modifier.settingsFocusSlot(localIndex))
                 MUSIC_SOURCES_ROW -> SettingsRow(icon = Icons.Default.LibraryMusic, title = stringResource(R.string.music_sources_title),
                     subtitle = stringResource(R.string.music_sources_desc), value = musicSourcesSummary,
                     isFocused = focusedIndex == localIndex, onClick = onMusicSourcesClick, modifier = Modifier.settingsFocusSlot(localIndex))

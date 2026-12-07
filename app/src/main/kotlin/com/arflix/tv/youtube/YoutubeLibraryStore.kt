@@ -108,6 +108,7 @@ internal fun encodeYoutubeLibrary(library: YoutubeLibrary): String {
     fun videos(list: List<YoutubeVideo>, history: Boolean = false) = JsonArray().apply { list.forEach { add(video(it, history)) } }
     return JsonObject().apply {
         add("subscriptions", JsonArray().apply { library.subscriptions.forEach { c -> add(JsonObject().apply { addProperty("id", c.id); addProperty("name", c.name) }) } })
+        library.sponsorCategories?.let { categories -> add("sponsorCategories", JsonArray().apply { canonicalSponsorCategories(categories).forEach { add(it) } }) }
         add("history", videos(library.history, history = true)); add("watchLater", videos(library.watchLater))
         add("playlists", JsonArray().apply { library.playlists.forEach { p -> add(JsonObject().apply {
             addProperty("id", p.id); addProperty("name", p.name); add("videos", videos(p.videos))
@@ -128,6 +129,7 @@ internal fun decodeYoutubeLibrary(raw: String?): YoutubeLibrary {
         }
     }.distinctBy { it.id }.take(max)
     return YoutubeLibrary(
+        sponsorCategories = root.youtubeArray("sponsorCategories")?.let { canonicalSponsorCategories(it.mapNotNull { item -> item.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString }) },
         subscriptions = objects(root, "subscriptions").mapNotNull { c ->
             val id = c.youtubeString("id")?.takeIf(youtubeChannelId::matches) ?: return@mapNotNull null
             YoutubeChannel(id, c.youtubeString("name").orEmpty().take(200))

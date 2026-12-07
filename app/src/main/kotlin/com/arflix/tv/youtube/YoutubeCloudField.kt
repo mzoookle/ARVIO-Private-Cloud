@@ -2,13 +2,15 @@ package com.arflix.tv.youtube
 
 internal enum class YoutubeCloudField(val wireName: String) {
     SUBSCRIPTIONS("youtubeSubscriptionsJson"), HISTORY("youtubeHistoryJson"),
-    WATCH_LATER("youtubeWatchLaterJson"), PLAYLISTS("youtubePlaylistsJson");
+    WATCH_LATER("youtubeWatchLaterJson"), PLAYLISTS("youtubePlaylistsJson"),
+    SPONSOR_CATEGORIES("youtubeSponsorCategoriesJson");
 
     fun slice(library: YoutubeLibrary): YoutubeLibrary = when (this) {
         SUBSCRIPTIONS -> YoutubeLibrary(subscriptions = library.subscriptions)
         HISTORY -> YoutubeLibrary(history = library.history)
         WATCH_LATER -> YoutubeLibrary(watchLater = library.watchLater)
         PLAYLISTS -> YoutubeLibrary(playlists = library.playlists)
+        SPONSOR_CATEGORIES -> YoutubeLibrary(sponsorCategories = library.sponsorCategories)
     }
 
     fun applyTo(library: YoutubeLibrary, part: YoutubeLibrary): YoutubeLibrary = when (this) {
@@ -16,10 +18,12 @@ internal enum class YoutubeCloudField(val wireName: String) {
         HISTORY -> library.copy(history = part.history)
         WATCH_LATER -> library.copy(watchLater = part.watchLater)
         PLAYLISTS -> library.copy(playlists = part.playlists)
+        SPONSOR_CATEGORIES -> library.copy(sponsorCategories = part.sponsorCategories)
     }
 
     // Legacy data has no reliable cross-device order. Stable canonical order prevents ping-pong.
     fun mergeImports(a: YoutubeLibrary, b: YoutubeLibrary): YoutubeLibrary = when (this) {
+        SPONSOR_CATEGORIES -> YoutubeLibrary(sponsorCategories = a.sponsorCategories ?: b.sponsorCategories)
         SUBSCRIPTIONS -> YoutubeLibrary(subscriptions = (a.subscriptions + b.subscriptions)
             .sortedWith(compareBy({ it.id }, { it.name })).distinctBy { it.id }.take(200))
         HISTORY -> YoutubeLibrary(history = mergeVideos(a.history, b.history, 200))

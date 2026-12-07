@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<merge xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <!-- Retain Media3's full controller layout, including accessibility, settings and D-pad behavior.
+         The stock progress placeholder remains an inert View; PlayerControlView uses exo_progress. -->
+    <include layout="@layout/exo_player_control_view" />
+    <com.arflix.tv.ui.screens.youtube.YoutubeSponsorTimeBar
+        android:id="@id/exo_progress"
+        style="@style/ExoStyledControls.TimeBar"
+        android:layoutDirection="ltr"
+        android:layout_width="match_parent"
+        android:layout_height="@dimen/exo_styled_progress_layout_height"
+        android:layout_gravity="bottom"
+        android:layout_marginBottom="@dimen/exo_styled_progress_margin_bottom"
+        app:bar_gravity="center"
+        app:bar_height="4dp"
+        app:scrubber_enabled_size="12dp"
+        app:scrubber_disabled_size="0dp"
+        app:scrubber_dragged_size="16dp" />
+</merge>

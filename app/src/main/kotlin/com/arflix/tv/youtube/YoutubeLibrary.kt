@@ -15,6 +15,7 @@ internal data class YoutubeLibrary(
     val history: List<YoutubeVideo> = emptyList(),
     val watchLater: List<YoutubeVideo> = emptyList(),
     val playlists: List<YoutubePlaylist> = emptyList(),
+    val sponsorCategories: Set<String>? = null,
 ) {
     fun toggleSubscription(channel: YoutubeChannel): YoutubeLibrary = if (subscriptions.any { it.id == channel.id })
         copy(subscriptions = subscriptions.filterNot { it.id == channel.id })

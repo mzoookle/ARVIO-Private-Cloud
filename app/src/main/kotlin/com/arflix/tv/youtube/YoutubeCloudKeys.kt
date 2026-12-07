@@ -37,8 +37,12 @@ internal object YoutubeCloudKeys {
             YoutubeCloudField.HISTORY -> "history"
             YoutubeCloudField.WATCH_LATER -> "watchLater"
             YoutubeCloudField.PLAYLISTS -> "playlists"
+            YoutubeCloudField.SPONSOR_CATEGORIES -> "sponsorCategories"
         }
         require(obj.youtubeArray(member) != null)
+        if (field == YoutubeCloudField.SPONSOR_CATEGORIES) {
+            require(obj.youtubeArray(member)!!.all { it.isJsonPrimitive && it.asJsonPrimitive.isString && it.asString in youtubeSponsorCategories })
+        }
         encodeYoutubeLibrary(field.slice(decodeYoutubeLibrary(raw)))
     }.getOrNull()
 
