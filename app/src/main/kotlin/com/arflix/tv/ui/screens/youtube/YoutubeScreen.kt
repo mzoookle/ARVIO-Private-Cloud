@@ -316,12 +316,12 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                             else if (duration != null) Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", color = Color.LightGray)
                         }
                         YoutubeButton(stringResource(R.string.invidious_details), accent) { detailVideo = video }
-                        YoutubeButton(stringResource(R.string.youtube_open_app), accent) { open(youtubeExternalUrl(video), true) }
                         if (section == YoutubeSection.HISTORY) YoutubeButton(stringResource(R.string.invidious_remove), accent) { mutate { it.removeHistory(video.id) } }
                         if (section == YoutubeSection.PLAYLIST) YoutubeButton(stringResource(R.string.invidious_remove), accent) {
                             val id = playlistId
                             mutate { if (id == null) it.removeLater(video.id) else it.removeFromPlaylist(id, video.id) }
                         }
+                        YoutubeButton(stringResource(R.string.youtube_open_app), accent) { open(youtubeExternalUrl(video), true) }
                     }
                 }
                 if (section == YoutubeSection.SEARCH && submitted.isNotBlank() && !loading && error == null && (page > 1 || videos.isNotEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {

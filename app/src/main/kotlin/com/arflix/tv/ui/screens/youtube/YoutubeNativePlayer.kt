@@ -91,12 +91,12 @@ internal fun YoutubeNativePlayerDialog(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 // Keep a reachable close control even when loading or when the player fails.
                 Box(Modifier.focusRequester(closeFocus)) { YoutubeButton(stringResource(R.string.invidious_player_close), accent, onClick = onClose) }
+                if (failed) Box(Modifier.focusRequester(retryFocus)) {
+                    YoutubeButton(stringResource(R.string.youtube_retry), accent) { attempt++ }
+                }
                 YoutubeButton(stringResource(R.string.invidious_player_watch_page), accent, onClick = onWatchPage)
                 Box(Modifier.focusRequester(externalFocus)) {
                     YoutubeButton(stringResource(R.string.youtube_open_app), accent, onClick = onExternalApp)
-                }
-                if (failed) Box(Modifier.focusRequester(retryFocus)) {
-                    YoutubeButton(stringResource(R.string.youtube_retry), accent) { attempt++ }
                 }
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {

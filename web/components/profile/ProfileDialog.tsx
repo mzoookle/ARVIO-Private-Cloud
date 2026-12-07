@@ -13,6 +13,7 @@ import { hashProfilePin, isValidProfilePin } from "@/lib/profilePin";
 export interface KidsProfileFields {
   isKidsProfile: boolean;
   allowKidsLiveTv: boolean;
+  allowKidsYoutube: boolean;
   kidsAgeLevel: KidsAgeLevel | null;
   parentPin: string | null;
 }
@@ -60,6 +61,7 @@ export function ProfileDialog({ mode, initial, avatarImages = {}, error: externa
   const [usePhoto, setUsePhoto] = useState(Boolean(photo));
   const [kidsOn, setKidsOn] = useState(Boolean(initial?.isKidsProfile));
   const [allowKidsLiveTv, setAllowKidsLiveTv] = useState(initial?.allowKidsLiveTv === true);
+  const [allowKidsYoutube, setAllowKidsYoutube] = useState(initial?.allowKidsYoutube === true);
   const [kidsLevel, setKidsLevel] = useState<KidsAgeLevel>(kidsLevelOf(initial) ?? DEFAULT_KIDS_LEVEL);
   const [parentPin, setParentPin] = useState("");
   const [parentEdit, setParentEdit] = useState(false);
@@ -86,7 +88,7 @@ export function ProfileDialog({ mode, initial, avatarImages = {}, error: externa
       await onConfirm({
         name: name.trim() || "Profile", avatarColor, avatarId: usePhoto ? 0 : avatarId,
         isKidsProfile: kidsOn, kidsAgeLevel: kidsOn ? kidsLevel : null,
-        allowKidsLiveTv: kidsOn && allowKidsLiveTv, ...pins,
+        allowKidsLiveTv: kidsOn && allowKidsLiveTv, allowKidsYoutube: kidsOn && allowKidsYoutube, ...pins,
         ...(droppedPhoto ? { avatarImageVersion: 0, avatarImageStoragePath: null } : {})
       });
     } catch (cause) {
@@ -221,6 +223,12 @@ export function ProfileDialog({ mode, initial, avatarImages = {}, error: externa
                 aria-label={translateUi("Allow Live TV on this kids profile")}
                 aria-checked={allowKidsLiveTv} onClick={() => setAllowKidsLiveTv((value) => !value)}>
                 {allowKidsLiveTv ? <Check size={16} /> : null} {translateUi("Allow Live TV")} — {translateUi(allowKidsLiveTv ? "On" : "Off")}
+              </button>
+              <h3 className="profile-dialog-label">YouTube (Invidious)</h3>
+              <p className="profile-kids-hint">YouTube videos and external playback are not age-filtered by ARVIO.</p>
+              <button type="button" className={`secondary text-button ${allowKidsYoutube ? "is-active" : ""}`} role="switch"
+                aria-label="Allow YouTube on this kids profile" aria-checked={allowKidsYoutube} onClick={() => setAllowKidsYoutube(value => !value)}>
+                {allowKidsYoutube ? <Check size={16} /> : null} Allow YouTube — {translateUi(allowKidsYoutube ? "On" : "Off")}
               </button>
               {initial?.parentPin && !parentEdit && <button type="button" className="secondary text-button profile-change-parent" onClick={() => setParentEdit(true)}>{translateUi("Change parent PIN")}</button>}
               {needsParentPin && (

@@ -4,6 +4,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useAppPick } from "@/lib/store";
 import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
+import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { config } from "@/lib/config";
 import { ACCENTS } from "@/lib/accents";
 import { useTranslation } from "@/lib/i18n";
@@ -142,10 +143,11 @@ export function AppShell() {
   const { auth, goToLogin, signOut, view, section, setSection, settings, selected, activeStream, activeChannel, activeProfile, closePlayer } = useAppPick("auth", "goToLogin", "signOut", "view", "section", "setSection", "settings", "selected", "activeStream", "activeChannel", "activeProfile", "closePlayer");
   const kidsProfile = activeProfile?.isKidsProfile === true;
   const canOpenLiveTv = canProfileOpenLiveTv(activeProfile);
+  const canOpenYoutube = canProfileOpenYoutube(activeProfile);
   // Reject direct URLs and old saved routes unless the parent enabled Live TV.
   useEffect(() => {
-    if ((!canOpenLiveTv && section === "tv") || (kidsProfile && (section === "music" || section === "youtube"))) setSection("home");
-  }, [canOpenLiveTv, kidsProfile, section, setSection]);
+    if ((!canOpenLiveTv && section === "tv") || (kidsProfile && section === "music") || (section === "youtube" && !canOpenYoutube)) setSection("home");
+  }, [canOpenLiveTv, canOpenYoutube, kidsProfile, section, setSection]);
   const [mounted, setMounted] = useState(false);
   const [collectionOpen, setCollectionOpen] = useState(false);
   // The music player (and its code) loads with the first visit to Music, then stays for the session.
@@ -244,7 +246,7 @@ export function AppShell() {
             {section === "search" && <ScreenBoundary screen="search"><SearchScreen /></ScreenBoundary>}
             {section === "watchlist" && <ScreenBoundary screen="library"><WatchlistScreen /></ScreenBoundary>}
             {section === "tv" && canOpenLiveTv && <ScreenBoundary screen="tv"><LiveTvScreen /></ScreenBoundary>}
-            {section === "youtube" && !kidsProfile && activeProfile && <ScreenBoundary screen="youtube"><YoutubeScreen /></ScreenBoundary>}
+            {section === "youtube" && canOpenYoutube && activeProfile && <ScreenBoundary screen="youtube"><YoutubeScreen /></ScreenBoundary>}
             {section === "music" && !kidsProfile && <ScreenBoundary screen="music"><MusicScreen /></ScreenBoundary>}
             {section === "addons" && <ScreenBoundary screen="addons"><AddonsScreen /></ScreenBoundary>}
             {section === "settings" && <ScreenBoundary screen="settings"><SettingsScreen /></ScreenBoundary>}

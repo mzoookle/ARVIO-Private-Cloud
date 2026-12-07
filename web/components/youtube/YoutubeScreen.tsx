@@ -1,72 +1,144 @@
 "use client";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, Search, Settings } from "lucide-react";
 import { useAppPick } from "@/lib/store";
-import { useYoutubeOrigin, saveYoutubeOrigin } from "@/lib/youtube/config";
+import { useSyncedYoutubeOrigin, saveSyncedYoutubeOrigin, useYoutubeLibrary } from "@/lib/youtube/sync";
+import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { InvidiousYoutubeProvider, normalizeYoutubeOrigin, type YoutubeVideo } from "@/lib/youtube/provider";
-import { useTranslation } from "@/lib/i18n";
+import { toggleVideo, watched, type YoutubeChannel } from "@/lib/youtube/library";
+import { loadSubscriptionFeed } from "@/lib/youtube/feed";
 import "./youtube.css";
 
+type Tab = "Search" | "Latest uploads" | "Subscriptions" | "History" | "Playlists";
+type Details = Awaited<ReturnType<InvidiousYoutubeProvider["details"]>>;
 export function YoutubeScreen() {
-  const { activeProfile, setSection } = useAppPick("activeProfile", "setSection");
-  const origin = useYoutubeOrigin();
-  if (!activeProfile || activeProfile.isKidsProfile) return null;
-  return <YoutubeView key={`${activeProfile.id}:${origin}`} origin={origin} leave={() => setSection("settings")} />;
+  const { auth, activeProfile, setSection } = useAppPick("auth", "activeProfile", "setSection");
+  const config = useSyncedYoutubeOrigin(auth?.userId);
+  if (!activeProfile || !canProfileOpenYoutube(activeProfile)) return null;
+  if (!config.ready) return <section className="screen yt-screen">Loading YouTube configuration…</section>;
+  return <YoutubeView key={`${auth?.userId??"guest"}:${activeProfile.id}:${config.origin}`} origin={config.origin} configError={config.error} accountId={auth?.userId} profileId={activeProfile.id} kids={activeProfile.isKidsProfile===true} leave={()=>setSection("settings")} />;
 }
-function YoutubeView({ origin, leave }: { origin: string; leave: () => void }) {
-  const t = useTranslation();
-  const [setup, setSetup] = useState(!origin);
-  const [url, setUrl] = useState(origin);
-  const [configError, setConfigError] = useState("");
-  const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
-  const [page, setPage] = useState(1);
-  const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ query: string; page: number; attempt: number; videos: YoutubeVideo[]; error: boolean } | null>(null);
-  const provider = useMemo(() => origin ? new InvidiousYoutubeProvider(origin) : null, [origin]);
-  const current = result?.query === query && result.page === page && result.attempt === attempt ? result : null;
-  const loading = !setup && !!query && !current;
-  useEffect(() => {
-    if (!provider || !query || setup) return;
-    const controller = new AbortController();
-    provider.search(query, page, controller.signal).then(videos => {
-      if (!controller.signal.aborted) setResult({ query, page, attempt, videos, error: false });
-    }, () => {
-      if (!controller.signal.aborted) setResult({ query, page, attempt, videos: [], error: true });
-    });
-    return () => controller.abort();
-  }, [provider, query, page, attempt, setup]);
-  function save(disable = false) {
-    const next = disable ? "" : normalizeYoutubeOrigin(url);
-    if (next === null || (!disable && !next)) { setConfigError(t("Enter an HTTP or HTTPS origin without a path, credentials, query or fragment.")); return; }
-    if (next && typeof window !== "undefined" && window.location.protocol === "https:" && !next.startsWith("https://")) {
-      setConfigError(t("An HTTPS ARVIO page requires an HTTPS Invidious instance.")); return;
+function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin:string;configError?:string;accountId?:string;profileId:string;kids:boolean;leave:()=>void}) {
+  const {library,ready,error:syncError,busy,edit}=useYoutubeLibrary(accountId,profileId);
+  const [setup,setSetup]=useState(!origin);
+  const [url,setUrl]=useState(origin);
+  const [error,setError]=useState("");
+  const [saving,setSaving]=useState(false);
+  const [tab,setTab]=useState<Tab>("Search");
+  const [input,setInput]=useState("");
+  const [query,setQuery]=useState("");
+  const [page,setPage]=useState(1);
+  const [refresh,setRefresh]=useState(0);
+  const [results,setResults]=useState<YoutubeVideo[]>([]);
+  const [loading,setLoading]=useState(false);
+  const [failed,setFailed]=useState(0);
+  const [channel,setChannel]=useState<YoutubeChannel|null>(null);
+  const [continuation,setContinuation]=useState<string|undefined>();
+  const [playlistId,setPlaylistId]=useState("later");
+  const [name,setName]=useState("");
+  const [confirm,setConfirm]=useState<"history"|"playlist"|null>(null);
+  const [selected,setSelected]=useState<YoutubeVideo|null>(null);
+  const [details,setDetails]=useState<Details|null>(null);
+  const [playing,setPlaying]=useState(false);
+  const [detailError,setDetailError]=useState("");
+  const [streamIndex,setStreamIndex]=useState(0);
+  const [detailAttempt,setDetailAttempt]=useState(0);
+  const recorded=useRef(false);
+  const dialogRef=useRef<HTMLDialogElement>(null);
+  const provider=useMemo(()=>origin?new InvidiousYoutubeProvider(origin):null,[origin]);
+  // Only changes to channel IDs trigger automatic feed refresh, not each Cloud poll.
+  const subKey=library.subscriptions.map(c=>c.id).join(",");
+  const moreRequest=useRef<AbortController|null>(null);
+  useEffect(()=>{
+    moreRequest.current?.abort();moreRequest.current=null;
+    setResults([]);setContinuation(undefined);setFailed(0);setError("");setLoading(false);
+    if (!provider || setup || (tab!=="Search" && tab!=="Latest uploads" && !(tab==="Subscriptions" && channel))) return;
+    if (tab==="Search" && !query) return;
+    const c=new AbortController();setLoading(true);
+    const done=()=>{if(!c.signal.aborted)setLoading(false);};
+    const fail=()=>{if(!c.signal.aborted)setError("Invidious request failed. Check HTTPS, CORS, the API routes and instance availability.");};
+    if (tab==="Latest uploads") {
+      const channels=subKey?subKey.split(",").map(id=>({id,name:""})):[];
+      void loadSubscriptionFeed(channels,(id,signal)=>provider.channelVideos(id,undefined,signal),c.signal,(videos,failures)=>{setResults(videos);setFailed(failures);}).then(done,()=>{fail();done();});
+    } else if (tab==="Subscriptions" && channel) {
+      void provider.channelVideos(channel.id,undefined,c.signal).then(result=>{if(!c.signal.aborted){setResults(result.videos);setContinuation(result.continuation);}},fail).finally(done);
+    } else {
+      void provider.search(query,page,c.signal).then(videos=>{if(!c.signal.aborted)setResults(videos);},fail).finally(done);
     }
-    try { saveYoutubeOrigin(next); setConfigError(""); setSetup(false); if (disable) leave(); }
-    catch { setConfigError(t("Could not save the Invidious configuration.")); }
+    return ()=>{c.abort();moreRequest.current?.abort();};
+  },[provider,setup,tab,query,page,refresh,channel?.id,tab==="Latest uploads"?subKey:""]);
+  useEffect(()=>{
+    setDetails(null);setDetailError("");setStreamIndex(0);
+    if(!selected || !provider)return;
+    const c=new AbortController();
+    void provider.details(selected,c.signal).then(result=>{if(!c.signal.aborted)setDetails(result);},()=>{if(!c.signal.aborted)setDetailError("Could not load video details or direct streams.");});
+    return ()=>c.abort();
+  },[selected,provider,detailAttempt]);
+  // A modal dialog uses the browser top layer, outside the app's stacking contexts.
+  useEffect(()=>{
+    const dialog=dialogRef.current;
+    if(!selected||!provider||!dialog)return;
+    if(!dialog.open)dialog.showModal();
+    return ()=>{if(dialog.open)dialog.close();};
+  },[selected,provider]);
+  async function save(disable=false) {
+    const next=disable?"":normalizeYoutubeOrigin(url);
+    if(next===null || (!disable&&!next)){setError("Enter a valid HTTP(S) origin without a path or credentials.");return;}
+    if(next && window.location.protocol==="https:" && !next.startsWith("https://")){setError("An HTTPS ARVIO page requires an HTTPS Invidious instance.");return;}
+    setSaving(true);setError("");
+    try {await saveSyncedYoutubeOrigin(accountId,next);setSetup(false);if(disable)leave();}
+    catch {setError("Could not save the Invidious configuration. Check Cloud connectivity and retry.");}
+    finally {setSaving(false);}
   }
+  async function loadMoreChannel() {
+    if(!provider||!channel||!continuation||loading)return;
+    moreRequest.current?.abort();const c=new AbortController();moreRequest.current=c;setLoading(true);
+    try {const next=await provider.channelVideos(channel.id,continuation,c.signal);if(!c.signal.aborted){setResults(old=>Array.from(new Map([...old,...next.videos].map(v=>[v.id,v])).values()).slice(0,1000));setContinuation(next.continuation===continuation?undefined:next.continuation);}}
+    catch {if(!c.signal.aborted)setError("Could not load more channel videos.");}
+    finally {if(!c.signal.aborted)setLoading(false);}
+  }
+  function open(video:YoutubeVideo,play=false){recorded.current=false;setSelected(video);setPlaying(play);setDetails(null);setDetailError("");setStreamIndex(0);}
+  function close(){if(dialogRef.current?.open)dialogRef.current.close();setSelected(null);setPlaying(false);}
+  function browse(c:YoutubeChannel){close();setChannel(c);setTab("Subscriptions");}
+  const chosen=library.playlists.find(p=>p.id===playlistId);
+  const list=tab==="History"?library.history:tab==="Playlists"?playlistId==="later"?library.watchLater:chosen?.videos??[]:results;
+  const shownVideo=details?.video??selected;
+  const isSubscribed=(v:YoutubeVideo)=>library.subscriptions.some(c=>c.id===v.authorId);
+  function toggleSubscription(c:YoutubeChannel){void edit("subscriptions",lib=>({...lib,subscriptions:lib.subscriptions.some(s=>s.id===c.id)?lib.subscriptions.filter(s=>s.id!==c.id):lib.subscriptions.length<200?[...lib.subscriptions,c]:lib.subscriptions}));}
   return <section className="screen yt-screen" aria-label="YouTube">
-    <header className="yt-heading"><h1>YouTube</h1>{origin && !setup && <button className="yt-button" onClick={() => { setUrl(origin); setSetup(true); }}><Settings size={18} />{t("Instance settings")}</button>}</header>
-    {setup ? <form className="yt-config" onSubmit={event => { event.preventDefault(); save(); }}>
-      <p>{t("Configure your own Invidious instance to enable YouTube search on this browser. Videos open in a separate tab.")}</p>
-      <label>{t("Invidious origin")}<input type="url" value={url} onChange={event => { setUrl(event.target.value); setConfigError(""); }} placeholder="https://invidious.example.net" required /></label>
-      {configError && <p role="alert">{configError}</p>}
-      <div className="yt-actions"><button className="yt-button" type="submit">{t("Save and enable")}</button>{origin && <><button className="yt-button" type="button" onClick={() => save(true)}>{t("Disable YouTube")}</button><button className="yt-button" type="button" onClick={() => { setSetup(false); setConfigError(""); }}>{t("Cancel")}</button></>}</div>
-    </form> : <>
-      <form className="yt-search" onSubmit={event => { event.preventDefault(); if (input.trim()) { setQuery(input.trim()); setPage(1); setAttempt(n => n + 1); } }}>
-        <label><Search size={20} aria-hidden="true" /><input type="search" value={input} maxLength={200} onChange={event => setInput(event.target.value)} placeholder={t("Search YouTube videos")} aria-label={t("Search YouTube videos")} /></label>
-        <button className="yt-button" type="submit" disabled={!input.trim()}>{t("Search")}</button>
-      </form>
-      <div aria-live="polite" className="yt-status">
-        {!query ? t("Search for a video to get started.") : loading ? t("Searching…") : current?.error ? <><span role="alert">{t("Invidious search failed. Check the instance URL, network, HTTPS and CORS settings.")}</span> <button className="yt-button" onClick={() => setAttempt(n => n + 1)}>{t("Retry")}</button></> : current?.videos.length === 0 ? t("No videos found.") : null}
-      </div>
-      {provider && current && !current.error && <>
-        <div className="yt-grid">{current.videos.map(video => <a className="yt-card" key={video.id} href={provider.watchUrl(video)} target="_blank" rel="noopener noreferrer" aria-label={`${video.title} — ${t("Open in Invidious")}`}>
-          <div className="yt-thumbnail"><img src={provider.thumbnail(video)} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e => { e.currentTarget.style.visibility = "hidden"; }} />{video.live ? <span>LIVE</span> : video.durationSeconds !== null && <span>{Math.floor(video.durationSeconds / 60)}:{String(video.durationSeconds % 60).padStart(2, "0")}</span>}</div>
-          <strong>{video.title}</strong><div className="yt-author">{video.author}<ExternalLink size={14} aria-hidden="true" /></div>
-        </a>)}</div>
-        {(page > 1 || current.videos.length > 0) && <div className="yt-actions"><button className="yt-button" disabled={page <= 1} onClick={() => setPage(n => n - 1)}>{t("Previous")}</button><span>{t("Page")} {page}</span><button className="yt-button" disabled={page >= 100 || !current.videos.length} onClick={() => setPage(n => n + 1)}>{t("Next")}</button></div>}
-      </>}
+    <header className="yt-heading"><h1>YouTube</h1>{origin&&!setup&&!kids&&<button className="yt-button" onClick={()=>{close();setUrl(origin);setSetup(true);}}><Settings size={18}/>Instance settings</button>}</header>
+    {configError&&<p role="alert">{configError}</p>}
+    {setup||!origin ? kids?<p>YouTube has not been configured by an adult.</p>:<form className="yt-config" onSubmit={e=>{e.preventDefault();void save();}}>
+      <p>Configure your Invidious instance. When connected to ARVIO Cloud, the URL is shared across profiles and devices.</p>
+      <label>Invidious origin<input type="url" value={url} onChange={e=>setUrl(e.target.value)} placeholder="https://invidious.example.net" required/></label>
+      {error&&<p role="alert">{error}</p>}
+      <div className="yt-actions"><button className="yt-button" disabled={saving} type="submit">Save and enable</button>{origin&&<><button className="yt-button" type="button" disabled={saving} onClick={()=>void save(true)}>Disable YouTube</button><button className="yt-button" type="button" onClick={()=>setSetup(false)}>Cancel</button></>}</div>
+    </form>:<>
+      <nav className="yt-actions" aria-label="YouTube library">{(["Search","Latest uploads","Subscriptions","History","Playlists"] as Tab[]).map(item=><button key={item} className="yt-button" aria-pressed={tab===item} onClick={()=>{close();setConfirm(null);setChannel(null);setTab(item);}}>{item}</button>)}</nav>
+      {!ready&&<p className="yt-status">Loading personal library…</p>}{syncError&&<p role="alert">{syncError}</p>}
+      {tab==="Search"&&<form className="yt-search" onSubmit={e=>{e.preventDefault();if(input.trim()){setQuery(input.trim());setPage(1);setRefresh(n=>n+1);}}}><label><Search size={20}/><input type="search" value={input} maxLength={200} onChange={e=>setInput(e.target.value)} placeholder="Search YouTube videos" aria-label="Search YouTube videos"/></label><button className="yt-button" disabled={!input.trim()}>Search</button></form>}
+      {tab==="Latest uploads"&&<div className="yt-actions"><h2>Latest uploads</h2><button className="yt-button" onClick={()=>setRefresh(n=>n+1)}>Refresh feed</button>{failed>0&&<span>{failed} channel(s) unavailable</span>}{!library.subscriptions.length&&<span>Subscribe to channels to populate your feed.</span>}</div>}
+      {tab==="Subscriptions"&&(channel?<div className="yt-actions"><button className="yt-button" onClick={()=>setChannel(null)}>All subscriptions</button><h2>{channel.name}</h2><button className="yt-button" disabled={!ready||busy} onClick={()=>toggleSubscription(channel)}>{library.subscriptions.some(c=>c.id===channel.id)?"Unsubscribe":"Subscribe"}</button></div>:<div className="yt-actions">{library.subscriptions.map(c=><button className="yt-button" key={c.id} onClick={()=>browse(c)}>{c.name||c.id}</button>)}{!library.subscriptions.length&&<p>No subscriptions yet. Open video details to subscribe.</p>}</div>)}
+      {tab==="History"&&<div className="yt-actions"><h2>History</h2><button className="yt-button" disabled={!ready||busy||!library.history.length} onClick={()=>setConfirm("history")}>Clear history</button></div>}
+      {tab==="Playlists"&&<><div className="yt-actions"><button className="yt-button" aria-pressed={playlistId==="later"} onClick={()=>{setConfirm(null);setPlaylistId("later");}}>Watch Later</button>{library.playlists.map(p=><button className="yt-button" key={p.id} aria-pressed={playlistId===p.id} onClick={()=>{setConfirm(null);setPlaylistId(p.id);}}>{p.name}</button>)}</div><form className="yt-actions" onSubmit={e=>{e.preventDefault();const label=name.trim().slice(0,80);if(label)void edit("playlists",lib=>lib.playlists.length>=20||lib.playlists.some(p=>p.name.toLowerCase()===label.toLowerCase())?lib:{...lib,playlists:[...lib.playlists,{id:crypto.randomUUID(),name:label,videos:[]}]});setName("");}}><input aria-label="New playlist name" maxLength={80} placeholder="New playlist name" value={name} onChange={e=>setName(e.target.value)}/><button className="yt-button" disabled={!ready||busy||!name.trim()}>Create playlist</button>{chosen&&<button className="yt-button" type="button" disabled={busy} onClick={()=>setConfirm("playlist")}>Delete playlist</button>}</form></>}
+      {confirm&&<div className="yt-config" role="alert"><strong>{confirm==="history"?"Clear all YouTube history?":`Delete ${chosen?.name??"playlist"}?`}</strong><div className="yt-actions"><button className="yt-button" disabled={busy} onClick={()=>{if(confirm==="history")void edit("history",lib=>({...lib,history:[]}));else if(chosen){void edit("playlists",lib=>({...lib,playlists:lib.playlists.filter(p=>p.id!==chosen.id)}));setPlaylistId("later");}setConfirm(null);}}>Confirm</button><button className="yt-button" onClick={()=>setConfirm(null)}>Cancel</button></div></div>}
+      {loading&&<p className="yt-status" aria-live="polite">Loading videos…</p>}{error&&<p role="alert">{error} <button className="yt-button" onClick={()=>setRefresh(n=>n+1)}>Retry</button></p>}
+      {provider&&<div className="yt-grid">{list.map(video=><article className="yt-card" key={video.id}>
+        <button className="yt-card-play" onClick={()=>open(video,true)} aria-label={`Play ${video.title}`}><div className="yt-thumbnail"><img src={provider.thumbnail(video)} alt="" loading="lazy" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.style.visibility="hidden";}}/>{video.live?<span>LIVE</span>:video.durationSeconds!==null&&<span>{Math.floor(video.durationSeconds/60)}:{String(video.durationSeconds%60).padStart(2,"0")}</span>}</div><strong>{video.title}</strong></button><div className="yt-author">{video.author}</div><div className="yt-actions"><button className="yt-button" onClick={()=>open(video)}>Details</button>{(tab==="History"||tab==="Playlists")&&<button className="yt-button" disabled={!ready||busy} onClick={()=>{if(tab==="History")void edit("history",lib=>({...lib,history:lib.history.filter(v=>v.id!==video.id)}));else if(playlistId==="later")void edit("watchLater",lib=>({...lib,watchLater:lib.watchLater.filter(v=>v.id!==video.id)}));else void edit("playlists",lib=>({...lib,playlists:lib.playlists.map(p=>p.id===playlistId?{...p,videos:p.videos.filter(v=>v.id!==video.id)}:p)}));}}>Remove</button>}</div>
+      </article>)}</div>}
+      {!loading&&!error&&!list.length&&!(tab==="Subscriptions"&&!channel)&&<p className="yt-status">{tab==="Search"&&!query?"Search for a video to get started.":"No videos to display."}</p>}
+      {tab==="Search"&&query&&<div className="yt-actions"><button className="yt-button" disabled={loading||page<=1} onClick={()=>setPage(n=>n-1)}>Previous</button><span>Page {page}</span><button className="yt-button" disabled={loading||page>=100||!results.length} onClick={()=>setPage(n=>n+1)}>Next</button></div>}
+      {tab==="Subscriptions"&&channel&&continuation&&<button className="yt-button" disabled={loading} onClick={()=>void loadMoreChannel()}>Load more</button>}
+      {selected&&shownVideo&&provider&&<dialog ref={dialogRef} className="yt-dialog" aria-label={shownVideo.title} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();}}}>
+        <div className="yt-dialog-content"><header className="yt-heading"><h2>{shownVideo.title}</h2><button className="yt-button" autoFocus onClick={close}>Close</button></header>
+          {playing&&details?.streams[streamIndex]&&!detailError&&<video key={`${selected.id}:${detailAttempt}:${streamIndex}`} className="yt-video" src={details.streams[streamIndex]} crossOrigin="anonymous" controls autoPlay playsInline onPlaying={()=>{if(!recorded.current){recorded.current=true;void edit("history",lib=>({...lib,history:watched(lib.history,shownVideo)}));}}} onError={()=>{if(streamIndex+1<details.streams.length)setStreamIndex(n=>n+1);else setDetailError("Direct browser playback failed. The CDN may reject this client or its CORS request. Open externally or retry.");}}/>}
+          {!details&&!detailError&&<p>Loading video details…</p>}{detailError&&<p role="alert">{detailError}</p>}{playing&&details&&!details.streams.length&&!detailError&&<p>No compatible combined MP4 stream is available. Open externally.</p>}
+          <div className="yt-actions">{!playing&&<button className="yt-button" onClick={()=>setPlaying(true)}>Play</button>}{detailError&&<button className="yt-button" onClick={()=>{setDetailAttempt(n=>n+1);setPlaying(true);}}>Retry</button>}<a className="yt-button" href={provider.watchUrl(shownVideo)} target="_blank" rel="noopener noreferrer">Open in Invidious</a><a className="yt-button" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/watch?v=${shownVideo.id}`}><ExternalLink size={16}/>Open on YouTube</a></div>
+          {shownVideo.authorId&&<div className="yt-actions"><button className="yt-button" onClick={()=>browse({id:shownVideo.authorId!,name:shownVideo.author})}>{shownVideo.author||"Browse channel"}</button><button className="yt-button" disabled={!ready||busy} onClick={()=>toggleSubscription({id:shownVideo.authorId!,name:shownVideo.author})}>{isSubscribed(shownVideo)?"Unsubscribe":"Subscribe"}</button></div>}
+          <div className="yt-actions"><button className="yt-button" disabled={!ready||busy} onClick={()=>void edit("watchLater",lib=>({...lib,watchLater:toggleVideo(lib.watchLater,shownVideo)}))}>{library.watchLater.some(v=>v.id===shownVideo.id)?"Remove from Watch Later":"Watch Later"}</button>{library.playlists.map(p=><button className="yt-button" key={p.id} disabled={!ready||busy} onClick={()=>void edit("playlists",lib=>({...lib,playlists:lib.playlists.map(item=>item.id===p.id?{...item,videos:toggleVideo(item.videos,shownVideo)}:item)}))}>{p.videos.some(v=>v.id===shownVideo.id)?"Remove from":"Add to"} {p.name}</button>)}</div>
+          {details?.description&&<p className="yt-description">{details.description}</p>}{syncError&&<p role="alert">{syncError}</p>}
+        </div>
+      </dialog>}
     </>}
   </section>;
 }
