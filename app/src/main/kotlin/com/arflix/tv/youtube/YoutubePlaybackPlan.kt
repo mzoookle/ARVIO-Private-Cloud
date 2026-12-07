@@ -5,8 +5,27 @@ import java.net.URI
 import java.util.Locale
 
 /** A combined MP4, or an H.264 video and AAC audio pair. Never persisted. */
-data class YoutubeStream(val videoUrl: String, val audioUrl: String? = null, val height: Int = 0)
-data class YoutubePlayback(val primary: YoutubeStream, val fallback: YoutubeStream? = null)
+data class YoutubeStream(
+    val videoUrl: String, val audioUrl: String? = null, val height: Int = 0,
+    val videoBytes: Long? = null, val audioBytes: Long? = null,
+)
+data class YoutubePlayback(
+    val primary: YoutubeStream, val fallback: YoutubeStream? = null,
+    val candidates: List<YoutubeStream> = listOfNotNull(primary, fallback),
+) {
+    /** Only advertise resolutions the resolver actually returned. Unknown height stays Auto-only. */
+    val qualities: List<Int> get() = candidates.map { it.height }.filter { it > 0 }.distinct().sortedDescending()
+
+    /** Manual quality never silently falls back to a different resolution. */
+    fun atQuality(height: Int?): YoutubePlayback? {
+        if (height == null) return this
+        val matches = candidates.filter { it.height == height }
+        val combined = matches.firstOrNull { it.audioUrl == null }
+        val split = matches.firstOrNull { it.audioUrl != null }
+        if (combined == null && split == null) return null
+        return chooseYoutubePlayback(combined, split).copy(candidates = candidates)
+    }
+}
 
 /** Prefer a higher-resolution compatible pair, or combined MP4 at the same quality. */
 internal fun chooseYoutubePlayback(combined: YoutubeStream?, split: YoutubeStream?): YoutubePlayback = when {

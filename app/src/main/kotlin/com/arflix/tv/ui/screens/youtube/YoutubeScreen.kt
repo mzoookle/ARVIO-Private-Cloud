@@ -314,6 +314,14 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                             val duration = video.durationSeconds
                             if (video.live) Text(stringResource(R.string.youtube_live), color = accent)
                             else if (duration != null) Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", color = Color.LightGray)
+                            val saved = local?.history?.firstOrNull { it.id == video.id }
+                            val resumeMs = saved?.resumeStartMs() ?: 0L
+                            if (resumeMs > 0L) {
+                                val seconds = resumeMs / 1000L
+                                val label = if (seconds >= 3600L) "%d:%02d:%02d".format(seconds / 3600L, seconds / 60L % 60L, seconds % 60L)
+                                    else "%d:%02d".format(seconds / 60L, seconds % 60L)
+                                Text(stringResource(R.string.invidious_resume_at, label), color = accent)
+                            }
                         }
                         YoutubeButton(stringResource(R.string.invidious_details), accent) { detailVideo = video }
                         if (section == YoutubeSection.HISTORY) YoutubeButton(stringResource(R.string.invidious_remove), accent) { mutate { it.removeHistory(video.id) } }
@@ -353,7 +361,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.deletePlaylist(id) }; confirmDelete = null } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmDelete = null } }) }
     selectedVideo?.let { video ->
-        if (provider != null && currentProfile.canOpenYoutube) {
+        if (provider != null && currentProfile.canOpenYoutube && (library != null || libraryError)) {
+            val initialPosition = remember(video.id) { library?.history?.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
             YoutubeNativePlayerDialog(
                 provider = provider,
                 video = video,
@@ -361,7 +370,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 onClose = { selectedVideo = null },
                 onWatchPage = { selectedVideo = null; open(provider.watchUrl(video), false) },
                 onExternalApp = { selectedVideo = null; open(youtubeExternalUrl(video), true) },
-                onPlaybackStarted = { mutate { it.watched(video) } },
+                initialPositionMs = initialPosition,
+                onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
             )
         }
     }

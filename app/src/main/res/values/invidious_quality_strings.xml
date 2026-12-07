@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invidious_quality_label">Quality: %1$s</string>
+    <string name="invidious_quality_auto">Auto</string>
+    <string name="invidious_quality_auto_resolution">Auto (%1$dp)</string>
+    <string name="invidious_quality_resolution">%1$dp</string>
+</resources>

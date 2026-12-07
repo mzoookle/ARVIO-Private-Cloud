@@ -17,9 +17,21 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.distinctUntilChanged
 import java.io.IOException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 // Retained as a read-only migration source for installations with Phase 3 data.
 private val Context.youtubeLibraryDataStore by preferencesDataStore(name = "invidious_library_v1")
+
+// Keep close/background checkpoints alive after the screen's coroutine scope is cancelled.
+// Main.immediate + mutex serializes events in the order issued by the Media3 main-thread listener.
+private val youtubeCheckpointScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private val youtubeCheckpointMutex = Mutex()
 
 internal class YoutubeLibraryStore(private val context: Context, private val profileId: String) {
     private val app = context.applicationContext
@@ -30,6 +42,14 @@ internal class YoutubeLibraryStore(private val context: Context, private val pro
     val library = flow {
         if (migrateYoutubeLibraries(app, listOf(profileId))) invalidate()
         emitAll(store.data.map { YoutubeCloudKeys.read(it, profileId) }.distinctUntilChanged())
+    }
+    fun recordPlayback(video: YoutubeVideo, resume: YoutubeResume, first: Boolean) {
+        youtubeCheckpointScope.launch {
+            try {
+                youtubeCheckpointMutex.withLock { update { it.checkpoint(video, resume, first) } }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { android.util.Log.w("ArvioInvidious", "Could not save YouTube playback checkpoint") }
+        }
     }
     suspend fun update(transform: (YoutubeLibrary) -> YoutubeLibrary) {
         val migrated = migrateYoutubeLibraries(app, listOf(profileId))
@@ -76,15 +96,19 @@ internal suspend fun migrateYoutubeLibraries(context: Context, profileIds: List<
 
 // Explicit JSON field names avoid reflection/R8 issues. Never store resolved media URLs.
 internal fun encodeYoutubeLibrary(library: YoutubeLibrary): String {
-    fun video(v: YoutubeVideo) = JsonObject().apply {
+    fun video(v: YoutubeVideo, history: Boolean = false) = JsonObject().apply {
         addProperty("videoId", v.id); addProperty("title", v.title); addProperty("author", v.author)
         v.durationSeconds?.let { addProperty("lengthSeconds", it) }
         v.published?.let { addProperty("published", it) }; addProperty("liveNow", v.live); v.authorId?.let { addProperty("authorId", it) }
+        if (history && !v.live) v.resume?.let { resume ->
+            addProperty("resumePositionMs", resume.positionMs)
+            resume.durationMs?.let { addProperty("resumeDurationMs", it) }
+        }
     }
-    fun videos(list: List<YoutubeVideo>) = JsonArray().apply { list.forEach { add(video(it)) } }
+    fun videos(list: List<YoutubeVideo>, history: Boolean = false) = JsonArray().apply { list.forEach { add(video(it, history)) } }
     return JsonObject().apply {
         add("subscriptions", JsonArray().apply { library.subscriptions.forEach { c -> add(JsonObject().apply { addProperty("id", c.id); addProperty("name", c.name) }) } })
-        add("history", videos(library.history)); add("watchLater", videos(library.watchLater))
+        add("history", videos(library.history, history = true)); add("watchLater", videos(library.watchLater))
         add("playlists", JsonArray().apply { library.playlists.forEach { p -> add(JsonObject().apply {
             addProperty("id", p.id); addProperty("name", p.name); add("videos", videos(p.videos))
         }) } })
@@ -95,7 +119,14 @@ internal fun decodeYoutubeLibrary(raw: String?): YoutubeLibrary {
     if (raw == null) return YoutubeLibrary()
     val root = runCatching { JsonParser.parseString(raw).asJsonObject }.getOrElse { throw IOException("Invalid local YouTube library") }
     fun objects(obj: JsonObject, key: String) = obj.youtubeArray(key)?.mapNotNull { if (it.isJsonObject) it.asJsonObject else null }.orEmpty()
-    fun videos(obj: JsonObject, key: String, max: Int) = objects(obj, key).mapNotNull(::parseYoutubeVideo).distinctBy { it.id }.take(max)
+    fun exactLong(obj: JsonObject, key: String): Long? = obj.get(key)
+        ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asString?.toLongOrNull()
+    fun videos(obj: JsonObject, key: String, max: Int) = objects(obj, key).mapNotNull { item ->
+        parseYoutubeVideo(item)?.let { video ->
+            if (key == "history" && !video.live) video.copy(resume = validatedYoutubeResume(
+                exactLong(item, "resumePositionMs"), exactLong(item, "resumeDurationMs"))) else video
+        }
+    }.distinctBy { it.id }.take(max)
     return YoutubeLibrary(
         subscriptions = objects(root, "subscriptions").mapNotNull { c ->
             val id = c.youtubeString("id")?.takeIf(youtubeChannelId::matches) ?: return@mapNotNull null

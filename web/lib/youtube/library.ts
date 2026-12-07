@@ -2,7 +2,8 @@ import { parseYoutubeVideo, type YoutubeVideo } from "./provider";
 
 export interface YoutubeChannel { id: string; name: string }
 export interface YoutubePlaylist { id: string; name: string; videos: YoutubeVideo[] }
-export interface YoutubeLibrary { subscriptions: YoutubeChannel[]; history: YoutubeVideo[]; watchLater: YoutubeVideo[]; playlists: YoutubePlaylist[] }
+export interface YoutubeHistoryVideo extends YoutubeVideo { resumePositionMs?: number; resumeDurationMs?: number }
+export interface YoutubeLibrary { subscriptions: YoutubeChannel[]; history: YoutubeHistoryVideo[]; watchLater: YoutubeVideo[]; playlists: YoutubePlaylist[] }
 export const fields = { subscriptions: "youtubeSubscriptionsJson", history: "youtubeHistoryJson", watchLater: "youtubeWatchLaterJson", playlists: "youtubePlaylistsJson" } as const;
 export type LibraryField = keyof typeof fields;
 export const emptyLibrary = (): YoutubeLibrary => ({ subscriptions: [], history: [], watchLater: [], playlists: [] });
@@ -15,13 +16,24 @@ function unique<T extends {id:string}>(values:T[], max:number):T[] {
   return out;
 }
 function videos(v: unknown, max: number): YoutubeVideo[] { return unique(array(v).map(parseYoutubeVideo).filter((v): v is YoutubeVideo => v !== null), max); }
+const maxResumeMs = 7 * 24 * 60 * 60 * 1000;
+function resumeFields(value: unknown): Pick<YoutubeHistoryVideo, "resumePositionMs" | "resumeDurationMs"> {
+  const item = record(value), position = item.resumePositionMs, duration = item.resumeDurationMs;
+  if (typeof position !== "number" || !Number.isSafeInteger(position) || position < 0 || position > maxResumeMs) return {};
+  if (typeof duration === "number" && Number.isSafeInteger(duration) && duration > 0 && duration <= maxResumeMs)
+    return {resumePositionMs:Math.min(position,duration),resumeDurationMs:duration};
+  return {resumePositionMs:position};
+}
+function historyVideos(value:unknown):YoutubeHistoryVideo[] {
+  return unique(array(value).flatMap(raw=>{ const video=parseYoutubeVideo(raw); return video ? [{...video,...(video.live?{}:resumeFields(raw))}] : []; }),200);
+}
 export function decodeLibrary(raw: unknown): YoutubeLibrary {
   const obj = record(typeof raw === "string" ? JSON.parse(raw) : raw);
   return {
     subscriptions: unique(array(obj.subscriptions).flatMap(value => {
       const c = record(value); return typeof c.id === "string" && channelIdPattern.test(c.id) ? [{id:c.id, name:typeof c.name === "string" ? c.name.slice(0,200) : ""}] : [];
     }),200),
-    history: videos(obj.history,200), watchLater: videos(obj.watchLater,100),
+    history: historyVideos(obj.history), watchLater: videos(obj.watchLater,100),
     playlists: unique(array(obj.playlists).flatMap(value => {
       const p = record(value); return typeof p.id === "string" && p.id.length > 0 && p.id.length <= 80 && typeof p.name === "string" && p.name.trim() ? [{id:p.id,name:p.name.slice(0,80),videos:videos(p.videos,100)}] : [];
     }),20)
@@ -32,7 +44,7 @@ const wireVideo = (v: YoutubeVideo) => ({videoId:v.id,title:v.title,author:v.aut
 export function encodeField(field: LibraryField, lib: YoutubeLibrary): string {
   const part = emptyLibrary();
   Object.assign(part, { [field]: lib[field] });
-  return JSON.stringify({ subscriptions:part.subscriptions, history:part.history.map(wireVideo), watchLater:part.watchLater.map(wireVideo), playlists:part.playlists.map(p=>({...p,videos:p.videos.map(wireVideo)})) });
+  return JSON.stringify({ subscriptions:part.subscriptions, history:part.history.map(v=>({...wireVideo(v),...(v.live?{}:resumeFields(v))})), watchLater:part.watchLater.map(wireVideo), playlists:part.playlists.map(p=>({...p,videos:p.videos.map(wireVideo)})) });
 }
 export function readLibrary(root: Record<string, unknown>, profileId: string): YoutubeLibrary {
   const profile = record(record(root.profileSettingsById)[profileId]);
@@ -57,5 +69,7 @@ export function writeField(root: Record<string, unknown>, profileId: string, fie
   stamp(root,`p:${profileId}:${fields[field]}`,now);
 }
 export const toggleVideo = (list: YoutubeVideo[], video: YoutubeVideo) => list.some(v=>v.id===video.id) ? list.filter(v=>v.id!==video.id) : list.length<100 ? [...list,video] : list;
-export const watched = (list: YoutubeVideo[], video: YoutubeVideo) => [video,...list.filter(v=>v.id!==video.id)].slice(0,200);
+// Web cannot measure playback on the external Invidious page. Keep Android checkpoints intact.
+export const watched = (list: YoutubeHistoryVideo[], video: YoutubeVideo):YoutubeHistoryVideo[] =>
+  [{...video,...resumeFields(list.find(v=>v.id===video.id))},...list.filter(v=>v.id!==video.id)].slice(0,200);
 export const feedVideos = (list: YoutubeVideo[]) => unique([...list].sort((a,b)=>(b.published??0)-(a.published??0)||a.id.localeCompare(b.id)),200);
