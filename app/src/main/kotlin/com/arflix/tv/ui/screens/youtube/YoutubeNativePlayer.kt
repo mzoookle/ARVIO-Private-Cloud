@@ -23,6 +23,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.datasource.HttpDataSource
@@ -41,10 +42,13 @@ import com.arflix.tv.youtube.YoutubeVideo
 import com.arflix.tv.youtube.shouldTryYoutubeFallback
 import com.arflix.tv.youtube.YoutubeMediaRedirectInterceptor
 import com.arflix.tv.youtube.YoutubeDirectDataSourceFactory
+import com.arflix.tv.youtube.youtubeDeviceCapabilities
 import com.arflix.tv.youtube.YoutubeResume
 import com.arflix.tv.youtube.YoutubeCheckpointTracker
 import com.arflix.tv.youtube.YOUTUBE_CHECKPOINT_INTERVAL_MS
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -64,9 +68,10 @@ internal fun YoutubeNativePlayerDialog(
     onCheckpoint: (YoutubeResume, Boolean) -> Unit = { _, _ -> },
 ) {
     val accent = resolveAccentColor(fallback = Color.White)
+    val context = LocalContext.current
     var attempt by remember(provider, video.id) { mutableIntStateOf(0) }
     var playback by remember(provider, video.id, attempt) { mutableStateOf<YoutubePlayback?>(null) }
-    var loading by remember(provider, video.id, attempt) { mutableStateOf(!video.live) }
+    var loading by remember(provider, video.id, attempt) { mutableStateOf(true) }
     var failed by remember(provider, video.id, attempt) { mutableStateOf(false) }
     var fallbackUsed by remember(provider, video.id, attempt) { mutableStateOf(false) }
     var errorCode by remember(provider, video.id, attempt) { mutableStateOf<String?>(null) }
@@ -85,9 +90,9 @@ internal fun YoutubeNativePlayerDialog(
     val closeFocus = remember { FocusRequester() }
     val externalFocus = remember { FocusRequester() }
     LaunchedEffect(provider, video.id, attempt) {
-        if (video.live) return@LaunchedEffect
         try {
-            val resolved = provider.playback(video)
+            val capabilities = withContext(Dispatchers.Default) { youtubeDeviceCapabilities(context) }
+            val resolved = withContext(Dispatchers.Default) { provider.playback(video, capabilities) }
             // A fresh API response can omit a previously selected quality.
             if (quality != null && resolved.atQuality(quality) == null) quality = null
             playback = resolved
@@ -139,7 +144,7 @@ internal fun YoutubeNativePlayerDialog(
                         YoutubeButton(stringResource(R.string.invidious_quality_label, qualityLabel), accent) { qualityOpen = !qualityOpen }
                     }
                 }
-                if (initialPositionMs > 0L && stream != null && !loading && !failed) {
+                if (initialPositionMs > 0L && stream != null && !stream.isLive && !loading && !failed) {
                     YoutubeButton(stringResource(R.string.invidious_restart_video), accent) {
                         activePlayer[0]?.seekTo(0L)
                     }
@@ -148,6 +153,12 @@ internal fun YoutubeNativePlayerDialog(
                 Box(Modifier.focusRequester(externalFocus)) {
                     YoutubeButton(stringResource(R.string.youtube_open_app), accent, onClick = onExternalApp)
                 }
+            }
+            if (stream != null && !failed && !loading) {
+                val format = if (stream.isLive) stringResource(R.string.invidious_live_auto)
+                    else stream.videoCodec.substringBefore('.').uppercase() + " / " + stream.audioCodec.substringBefore('.').uppercase() +
+                        (if (stream.hdr) " · HDR" else "")
+                Text(format, color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
             }
             if (qualityOpen && qualities.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -169,20 +180,20 @@ internal fun YoutubeNativePlayerDialog(
             }
             Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
                 when {
-                    video.live -> Text(stringResource(R.string.invidious_player_live_external), color = Color.LightGray)
                     loading -> CircularProgressIndicator(color = accent)
                     forbidden -> Text(stringResource(R.string.invidious_player_forbidden), color = Color.White)
-                    failed -> Text(stringResource(R.string.invidious_player_failed) + (errorCode?.let { " ($it)" } ?: ""), color = Color.White)
+                    failed -> Text(stringResource(if (video.live) R.string.invidious_live_unavailable else R.string.invidious_player_failed) +
+                        (errorCode?.let { " ($it)" } ?: ""), color = Color.White)
                     stream != null -> key(stream, attempt) {
                         YoutubePlayerSurface(stream, positionMs, resumePlaying, touch,
                             onPlayerChanged = { activePlayer[0] = it },
                             onStarted = { hasStarted = true },
                             alreadyStarted = hasStarted,
                             onProgress = { position, duration, ended, allowStart ->
-                                checkpoints.sample(position, duration, ended, allowStart, onCheckpoint)
+                                if (!stream.isLive) checkpoints.sample(position, duration, ended, allowStart, onCheckpoint)
                             },
                             onError = { code, status, at ->
-                                positionMs = at
+                                positionMs = if (stream.isLive) 0L else at
                                 if (shouldTryYoutubeFallback(status, fallbackUsed, selection?.fallback != null)) fallbackUsed = true
                                 else {
                                     forbidden = status == 403
@@ -194,9 +205,9 @@ internal fun YoutubeNativePlayerDialog(
                 }
             }
             LaunchedEffect(failed, forbidden, video.live, touch) {
-                if (!touch && (failed || video.live)) {
+                if (!touch && failed) {
                     withFrameNanos { }
-                    runCatching { if (forbidden) externalFocus.requestFocus() else if (failed) retryFocus.requestFocus() else closeFocus.requestFocus() }
+                    runCatching { if (forbidden || video.live || stream?.isLive == true) externalFocus.requestFocus() else retryFocus.requestFocus() }
                 }
             }
             LaunchedEffect(touch) {
@@ -225,17 +236,20 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
         // Media responses can be large and long-lived. No JSON call timeout, no ARVIO auth,
         // cookies or unrestricted redirects. Only validated HTTPS CDN redirects are allowed.
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-            .addInterceptor(YoutubeMediaRedirectInterceptor())
+            .addInterceptor(YoutubeMediaRedirectInterceptor(stream.isLive))
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
-        val factory = DefaultMediaSourceFactory(YoutubeDirectDataSourceFactory(OkHttpDataSource.Factory(client), stream))
-        android.util.Log.w("ArvioInvidious", "Native source: ${stream.height}p; separateAudio=${stream.audioUrl != null}")
+        val httpFactory = OkHttpDataSource.Factory(client)
+        val factory = DefaultMediaSourceFactory(if (stream.isLive) httpFactory else YoutubeDirectDataSourceFactory(httpFactory, stream))
+        android.util.Log.d("ArvioInvidious", "Native source: ${stream.height}p; codec=${stream.videoCodec.substringBefore('.')}; hdr=${stream.hdr}; live=${stream.isLive}; separateAudio=${stream.audioUrl != null}")
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
-            val videoSource = factory.createMediaSource(MediaItem.fromUri(stream.videoUrl))
+            val mediaItem = if (stream.isLive) MediaItem.Builder().setUri(stream.videoUrl)
+                .setMimeType(MimeTypes.APPLICATION_M3U8).build() else MediaItem.fromUri(stream.videoUrl)
+            val videoSource = factory.createMediaSource(mediaItem)
             val source = stream.audioUrl?.let { audio ->
                 MergingMediaSource(videoSource, factory.createMediaSource(MediaItem.fromUri(audio)))
             } ?: videoSource
-            setMediaSource(source, startPositionMs.coerceAtLeast(0L))
+            if (stream.isLive) setMediaSource(source) else setMediaSource(source, startPositionMs.coerceAtLeast(0L))
         }
     }
     // A fresh player can report position zero while preparing. Do not overwrite a saved
@@ -249,7 +263,6 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
     DisposableEffect(player, lifecycleOwner) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                logYoutubeState(player, "isPlaying=$isPlaying")
                 if (isPlaying) {
                     playedOnSurface = true
                     currentOnStarted()
@@ -257,17 +270,10 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
                 } else checkpoint()
             }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                logYoutubeState(player, "state changed")
                 if (playbackState == Player.STATE_ENDED) checkpoint()
-            }
-            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
-                logYoutubeState(player, "playWhenReady=$playWhenReady reason=$reason")
             }
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
                 if (reason == Player.DISCONTINUITY_REASON_SEEK) checkpoint()
-            }
-            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
-                logYoutubeState(player, "suppression=$playbackSuppressionReason")
             }
             override fun onPlayerError(error: PlaybackException) {
                 val code = error.errorCodeName
@@ -281,7 +287,6 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
         }
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
-                logYoutubeState(player, "lifecycle=$event")
                 checkpoint()
                 player.pause()
             }
@@ -305,10 +310,6 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
             if (player.isPlaying) checkpoint()
         }
     }
-    // Capture the initial playback window even when no state-change callback is fired.
-    LaunchedEffect(player) {
-        repeat(6) { delay(5_000); logYoutubeState(player, "sample") }
-    }
     AndroidView(
         factory = { ctx ->
             PlayerView(ctx).apply {
@@ -326,18 +327,4 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
         onRelease = { it.player = null },
         modifier = Modifier.fillMaxSize(),
     )
-}
-
-/** No signed URLs, query strings, credentials or exception messages in diagnostic output. */
-private fun logYoutubeState(player: Player, event: String) {
-    val state = when (player.playbackState) {
-        Player.STATE_IDLE -> "IDLE"
-        Player.STATE_BUFFERING -> "BUFFERING"
-        Player.STATE_READY -> "READY"
-        Player.STATE_ENDED -> "ENDED"
-        else -> "UNKNOWN"
-    }
-    android.util.Log.w("ArvioInvidious", "$event state=$state positionMs=${player.currentPosition} " +
-        "bufferedMs=${player.bufferedPosition} durationMs=${player.duration} " +
-        "playWhenReady=${player.playWhenReady} suppression=${player.playbackSuppressionReason}")
 }

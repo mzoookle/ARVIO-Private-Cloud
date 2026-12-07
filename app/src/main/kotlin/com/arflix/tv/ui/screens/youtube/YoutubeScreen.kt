@@ -105,12 +105,15 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
     var feed by remember(provider, subscriptions) { mutableStateOf(YoutubeFeed()) }
     var feedLoading by remember(provider, subscriptions) { mutableStateOf(false) }
     var feedLoaded by remember(provider, subscriptions) { mutableStateOf(false) }
+    var feedLoadedAt by remember(provider, subscriptions) { mutableLongStateOf(0L) }
     var feedRequest by remember { mutableIntStateOf(0) }
     LaunchedEffect(provider, subscriptions, section, feedRequest) {
-        if (section != YoutubeSection.FEED || provider == null || feedLoaded) return@LaunchedEffect
+        if (section != YoutubeSection.FEED || provider == null) return@LaunchedEffect
+        if (feedLoaded && android.os.SystemClock.elapsedRealtime() - feedLoadedAt < 90_000L) return@LaunchedEffect
         feedLoading = true
         try {
             loadYoutubeFeed(subscriptions, { provider.channelVideos(it) }) { feed = it }
+            feedLoadedAt = android.os.SystemClock.elapsedRealtime()
             feedLoaded = true
         } finally { feedLoading = false }
     }
@@ -147,6 +150,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
     val openFailed = stringResource(R.string.youtube_open_failed)
     val submit = {
         if (query.trim().isNotEmpty()) {
+            provider?.clearMetadataCache()
             section = YoutubeSection.SEARCH; submitted = query.trim().take(200); page = 1; attempt++; playbackError = false
         }
     }
@@ -214,7 +218,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                     if (libraryError) Text(stringResource(R.string.invidious_library_error), color = MaterialTheme.colorScheme.error)
                     if (section == YoutubeSection.SEARCH) when {
                         loading -> CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
-                        error != null -> { Text(error.orEmpty(), color = Color.LightGray); YoutubeButton(stringResource(R.string.youtube_retry), accent) { attempt++ } }
+                        error != null -> { Text(error.orEmpty(), color = Color.LightGray); YoutubeButton(stringResource(R.string.youtube_retry), accent) { provider?.clearMetadataCache(); attempt++ } }
                         submitted.isBlank() -> Text(stringResource(R.string.youtube_start), color = Color.LightGray)
                         videos.isEmpty() -> Text(stringResource(R.string.youtube_no_results), color = Color.LightGray)
                     }
@@ -222,13 +226,14 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 }
             }
             val local = library
+            val historyById = local?.history.orEmpty().associateBy { it.id }
             if (section == YoutubeSection.FEED) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.invidious_subscription_feed), color = Color.White, style = MaterialTheme.typography.titleLarge)
                     if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
                     else {
                         YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !feedLoading && provider != null) {
-                            feedLoaded = false; feedRequest++
+                            provider?.clearMetadataCache(); feedLoaded = false; feedRequest++
                         }
                         if (feedLoading) {
                             CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
@@ -276,7 +281,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                     if (channelLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
                     if (channelError) {
                         Text(stringResource(R.string.invidious_channel_failed), color = Color.LightGray)
-                        YoutubeButton(stringResource(R.string.youtube_retry), accent) { channelRequest++ }
+                        YoutubeButton(stringResource(R.string.youtube_retry), accent) { provider?.clearMetadataCache(); channelRequest++ }
                     }
                     if (!channelLoading && !channelError && channelVideos.isEmpty()) Text(stringResource(R.string.youtube_no_results), color = Color.LightGray)
                 }
@@ -314,7 +319,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                             val duration = video.durationSeconds
                             if (video.live) Text(stringResource(R.string.youtube_live), color = accent)
                             else if (duration != null) Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", color = Color.LightGray)
-                            val saved = local?.history?.firstOrNull { it.id == video.id }
+                            val saved = historyById[video.id]
                             val resumeMs = saved?.resumeStartMs() ?: 0L
                             if (resumeMs > 0L) {
                                 val seconds = resumeMs / 1000L
@@ -419,7 +424,7 @@ private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo,
                 if (loading) CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp))
                 if (failed) {
                     Text(stringResource(R.string.invidious_details_failed))
-                    YoutubeButton(stringResource(R.string.youtube_retry), accent) { attempt++ }
+                    YoutubeButton(stringResource(R.string.youtube_retry), accent) { provider.clearMetadataCache(); attempt++ }
                 }
                 details?.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
             }

@@ -1,4 +1,4 @@
-/** YouTube browsing and stream resolution via a configured Invidious instance. */
+/** YouTube metadata browsing via a configured Invidious instance. Playback is external on Web. */
 export interface YoutubeVideo {
   id: string;
   title: string;
@@ -53,23 +53,6 @@ function parseVideos(items: unknown[]): YoutubeVideo[] {
   }
   return out;
 }
-/** Only initial HTTPS CDN URLs are accepted. The browser controls media redirects. */
-export function directMediaUrl(value: unknown): string | null {
-  if (typeof value !== "string" || /[\s\\]/.test(value)) return null;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" && !url.username && !url.password && !url.port && !url.hash && (url.hostname === "googlevideo.com" || url.hostname.endsWith(".googlevideo.com")) ? value : null;
-  } catch { return null; }
-}
-export function combinedStreams(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap(item=>{
-    if (!item || typeof item.type !== "string" || !/^video\/mp4(?:;|$)/i.test(item.type) || !/avc[13]/i.test(item.type) || !/mp4a/i.test(item.type)) return [];
-    const url = directMediaUrl(item.url);
-    const height = Number(String(item.qualityLabel ?? item.resolution ?? "0").match(/^\d+/)?.[0] ?? 0);
-    return url && height <= 1080 ? [{url,height}] : [];
-  }).sort((a,b)=>b.height-a.height).map(item=>item.url);
-}
 function checkedId(id: string): string {
   if (!idPattern.test(id)) throw new Error("Invalid YouTube video ID");
   return id;
@@ -93,8 +76,38 @@ async function readJson(response: Response): Promise<unknown> {
   } finally { reader.releaseLock(); }
 }
 
+/** In-memory metadata only. TTL starts after a successful response. */
+export class YoutubeMetadataCache<T> {
+  private entries = new Map<string,{value:T;expires:number}>();
+  private generation = 0;
+  constructor(private readonly limit=64, private readonly clock=()=>Date.now()) {}
+  clear() { this.entries.clear(); this.generation++; }
+  async read(key:string, ttl:number, signal:AbortSignal|undefined, load:()=>Promise<T>):Promise<T> {
+    if(signal?.aborted) throw new Error("Request aborted");
+    const hit=this.entries.get(key);
+    if(hit && hit.expires>this.clock()) {
+      this.entries.delete(key);this.entries.set(key,hit);return hit.value;
+    }
+    this.entries.delete(key);
+    const generation=this.generation;
+    const value=await load();
+    if(signal?.aborted) throw new Error("Request aborted");
+    if(generation===this.generation) {
+      this.entries.delete(key);this.entries.set(key,{value,expires:this.clock()+ttl});
+      while(this.entries.size>this.limit) { const oldest=this.entries.keys().next();if(oldest.done)break;this.entries.delete(oldest.value); }
+    }
+    return value;
+  }
+}
+type YoutubeDetailsMetadata = {video:YoutubeVideo;description:string};
+type YoutubeChannelMetadata = {videos:YoutubeVideo[];continuation?:string};
+
 export class InvidiousYoutubeProvider implements YoutubeProvider {
   private readonly base: string;
+  private readonly searches=new YoutubeMetadataCache<YoutubeVideo[]>();
+  private readonly detailCache=new YoutubeMetadataCache<YoutubeDetailsMetadata>();
+  private readonly channels=new YoutubeMetadataCache<YoutubeChannelMetadata>(200);
+  clearMetadataCache() { this.searches.clear();this.detailCache.clear();this.channels.clear(); }
   constructor(
     origin: string,
     private readonly request: typeof fetch = fetch.bind(globalThis)
@@ -110,22 +123,27 @@ export class InvidiousYoutubeProvider implements YoutubeProvider {
     url.searchParams.set("q", term);
     url.searchParams.set("type", "video");
     url.searchParams.set("page", String(Math.max(1, Math.min(100, Math.trunc(page) || 1))));
-    return parseYoutubeSearch(await this.json(url, signal));
+    return this.searches.read(url.toString(),60_000,signal,async()=>parseYoutubeSearch(await this.json(url,signal)));
   }
   async details(video: YoutubeVideo, signal?: AbortSignal) {
     const url = new URL(`${this.base}/api/v1/videos/${checkedId(video.id)}?local=false`);
-    const root = await this.json(url,signal) as Record<string,unknown>;
-    if (!root || root.videoId !== video.id || root.error) throw new Error("Video unavailable from Invidious");
-    return { video:{...video,...(parseYoutubeVideo(root) ?? {})}, description:typeof root.description === "string" ? root.description.slice(0,12000) : "",
-      streams:root.liveNow === true || root.isUpcoming === true ? [] : combinedStreams(root.formatStreams) };
+    return this.detailCache.read(url.toString(),120_000,signal,async()=>{
+      const root = await this.json(url,signal) as Record<string,unknown>;
+      if (!root || root.videoId !== video.id || root.error) throw new Error("Video unavailable from Invidious");
+      const parsed=parseYoutubeVideo(root);
+      return {video:parsed?{...video,...parsed}:video,description:typeof root.description === "string" ? root.description.slice(0,12000) : ""};
+    });
   }
   async channelVideos(id: string, continuation?: string, signal?: AbortSignal) {
     if (!/^UC[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("Invalid channel ID");
     const url = new URL(`${this.base}/api/v1/channels/${id}/videos`);
     if (continuation) url.searchParams.set("continuation",continuation.slice(0,8192));
-    const root = await this.json(url,signal) as Record<string,unknown>;
-    if (!root || root.error || !Array.isArray(root.videos)) throw new Error("Channel unavailable from Invidious");
-    return {videos:parseVideos(root.videos),continuation:typeof root.continuation === "string" && root.continuation.length <= 8192 ? root.continuation : undefined};
+    const load=async()=>{
+      const root = await this.json(url,signal) as Record<string,unknown>;
+      if (!root || root.error || !Array.isArray(root.videos)) throw new Error("Channel unavailable from Invidious");
+      return {videos:parseVideos(root.videos),continuation:typeof root.continuation === "string" && root.continuation.length <= 8192 ? root.continuation : undefined};
+    };
+    return continuation?load():this.channels.read(url.toString(),90_000,signal,load);
   }
   private async json(url: URL, signal?: AbortSignal): Promise<unknown> {
     const controller = new AbortController();

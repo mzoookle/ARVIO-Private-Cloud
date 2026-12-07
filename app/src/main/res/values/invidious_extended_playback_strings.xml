@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invidious_live_auto">LIVE · Automatic quality</string>
+    <string name="invidious_live_unavailable">Direct live playback unavailable. Your Invidious instance may not provide a live stream. Use Open in video app to watch externally.</string>
+</resources>

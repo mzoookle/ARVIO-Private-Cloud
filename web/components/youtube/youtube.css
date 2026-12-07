@@ -22,7 +22,7 @@
 .yt-author { display:flex; align-items:center; justify-content:space-between; gap:6px; color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
 @media(max-width:680px) { .yt-screen { padding-top:80px; padding-bottom:100px; } .yt-grid { grid-template-columns:repeat(auto-fill,minmax(min(145px,100%),1fr)); gap:12px; } }
 .yt-button[aria-pressed="true"] { border-color:var(--accent,#fff); box-shadow:inset 0 0 0 1px var(--accent,#fff); }
-.yt-card-play { display:grid; gap:8px; text-align:start; color:inherit; background:none; border:0; padding:0; cursor:pointer; min-width:0; }
+.yt-card-play { display:grid; gap:8px; text-align:start; color:inherit; background:none; border:0; padding:0; cursor:pointer; min-width:0; text-decoration:none; }
 .yt-card .yt-actions { gap:6px; }
 .yt-card .yt-button { font-size:12px; padding:6px 9px; }
 .yt-actions > input { width:auto; flex:1; max-width:360px; }
@@ -38,5 +38,11 @@ dialog.yt-dialog {
 dialog.yt-dialog::backdrop { background:#000c; }
 .yt-dialog-content { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; }
 .yt-dialog h2 { margin:0; font-size:clamp(18px,3vw,26px); overflow-wrap:anywhere; min-width:0; flex:1 1 200px; }
-.yt-video { width:100%; max-height:65dvh; aspect-ratio:16/9; background:#000; }
+.yt-primary { border-color:var(--accent,#fff); box-shadow:inset 0 0 0 1px var(--accent,#fff); }
+.yt-resume { color:var(--accent,var(--text)); font-size:12px; }
+.yt-dialog :is(a,button):focus-visible { outline:3px solid var(--accent,#fff); outline-offset:3px; }
 .yt-description { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); }
+
+.yt-playback-note { margin:0; font-size:14px; }
+.yt-watch-label { display:inline-flex; gap:5px; align-items:center; color:var(--muted); font-size:12px; }
+.yt-detail-thumbnail { width:min(100%,320px); aspect-ratio:16/9; object-fit:cover; border-radius:10px; background:var(--bg-elevated); }

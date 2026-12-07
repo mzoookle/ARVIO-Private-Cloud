@@ -55,24 +55,19 @@ test('cancelled feed does not launch further work',async()=>{
   await feed.loadSubscriptionFeed(Array.from({length:12},(_,i)=>({id:String(i),name:''})),async()=>{calls++;controller.abort();return {videos:[video]};},controller.signal,()=>assert.fail('cancelled progress'));
   assert.equal(calls,1);
 });
-test('direct CDN validation and combined MP4 selection',()=>{
-  assert.equal(provider.directMediaUrl(signed),signed);
-  for(const url of ['http://googlevideo.com/v','https://googlevideo.com.evil.test/v','https://evilgooglevideo.com/v','https://user@googlevideo.com/v','https://googlevideo.com:444/v','https://invidious.example.net/v','https://googlevideo.com/v#x'])assert.equal(provider.directMediaUrl(url),null,url);
-  assert.deepEqual(plain(provider.combinedStreams([format(signed,'720p'),format(signed+'&q=360','360p'),format(signed+'&q=2160','2160p'),format('https://evil.test/v'),format(signed,'1080p','video/mp4; codecs="avc1"')])),[signed,signed+'&q=360']);
-});
 test('details and channel requests use exact allowed API routes and no credentials',async()=>{
   const client=new provider.InvidiousYoutubeProvider(origin,async(url,init)=>{
     assert.equal(url.origin,origin);assert.equal(init.credentials,'omit');assert.equal(init.redirect,'error');
     if(url.pathname===`/api/v1/videos/${videoId}`){assert.equal(url.searchParams.get('local'),'false');return Response.json({...wire,description:'Details',formatStreams:[format()]});}
     assert.equal(url.pathname,`/api/v1/channels/${channelId}/videos`);assert.equal(url.searchParams.get('continuation'),'a&b');return Response.json({videos:[wire],continuation:'next'});
   });
-  const details=await client.details(video);assert.equal(details.description,'Details');assert.equal(details.streams[0],signed);assert.equal(details.video.authorId,channelId);
+  const details=await client.details(video);assert.equal(details.description,'Details');assert.equal(details.streams,undefined);assert.ok(!JSON.stringify(details).includes('googlevideo.com'));assert.equal(details.video.authorId,channelId);
   const page=await client.channelVideos(channelId,'a&b');assert.equal(page.continuation,'next');assert.equal(page.videos[0].id,videoId);
   await assert.rejects(client.channelVideos('../admin'),/Invalid channel/);
 });
-test('mismatched video response is rejected and live videos have no combined candidates',async()=>{
+test('mismatched video response is rejected and live metadata is available without stream URLs',async()=>{
   const wrong=new provider.InvidiousYoutubeProvider(origin,async()=>Response.json({...wire,videoId:'12345678901'}));await assert.rejects(wrong.details(video),/unavailable/);
-  const live=new provider.InvidiousYoutubeProvider(origin,async()=>Response.json({...wire,liveNow:true,formatStreams:[format()]}));assert.equal((await live.details(video)).streams.length,0);
+  const live=new provider.InvidiousYoutubeProvider(origin,async()=>Response.json({...wire,liveNow:true,formatStreams:[format()]}));const details=await live.details(video);assert.equal(details.video.live,true);assert.equal(details.streams,undefined);
 });
 test('kids YouTube permission independent of IPTV; default denied',()=>{
   for(const iptv of [true,false]){assert.equal(access.canProfileOpenYoutube({isKidsProfile:true,allowKidsLiveTv:iptv}),false);assert.equal(access.canProfileOpenYoutube({isKidsProfile:true,allowKidsLiveTv:iptv,allowKidsYoutube:true}),true);}

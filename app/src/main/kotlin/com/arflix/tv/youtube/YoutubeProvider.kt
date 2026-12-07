@@ -37,6 +37,8 @@ interface YoutubeProvider {
     suspend fun details(video: YoutubeVideo): YoutubeDetails
     suspend fun channelVideos(channelId: String, continuation: String? = null): YoutubeChannelPage
     suspend fun playback(video: YoutubeVideo): YoutubePlayback
+    suspend fun playback(video: YoutubeVideo, capabilities: YoutubeDecodeCapabilities): YoutubePlayback = playback(video)
+    fun clearMetadataCache() {}
     fun thumbnail(video: YoutubeVideo): String
     fun watchUrl(video: YoutubeVideo): String
 }
@@ -44,6 +46,10 @@ interface YoutubeProvider {
 /** Requests go only to the explicitly configured instance. Never forwards ARVIO auth. */
 class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
     private val base = requireNotNull(normalizeYoutubeOrigin(origin))
+    private val searches = YoutubeMetadataCache<List<YoutubeVideo>>()
+    private val detailCache = YoutubeMetadataCache<YoutubeDetails>()
+    private val channels = YoutubeMetadataCache<YoutubeChannelPage>(200)
+    override fun clearMetadataCache() { searches.clear(); detailCache.clear(); channels.clear() }
     private val http = OkHttpClient.Builder()
         .followRedirects(false).followSslRedirects(false)
         .callTimeout(20, TimeUnit.SECONDS).build()
@@ -54,14 +60,14 @@ class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
         val url = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
             .addPathSegments("api/v1/search").addQueryParameter("q", term)
             .addQueryParameter("type", "video").addQueryParameter("page", page.coerceIn(1, 100).toString()).build()
-        return parseYoutubeSearch(fetchJson(url))
+        return searches.read(url.toString(), 60_000L) { parseYoutubeSearch(fetchJson(url)) }
     }
 
     override suspend fun details(video: YoutubeVideo): YoutubeDetails {
         val url = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
             .addPathSegments("api/v1/videos").addPathSegment(checkedId(video.id))
             .addQueryParameter("local", "false").build()
-        return parseYoutubeDetails(fetchJson(url), video)
+        return detailCache.read(url.toString(), 120_000L) { parseYoutubeDetails(fetchJson(url), video.copy(resume = null)) }
     }
 
     override suspend fun channelVideos(channelId: String, continuation: String?): YoutubeChannelPage {
@@ -69,14 +75,18 @@ class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
         val builder = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
             .addPathSegments("api/v1/channels").addPathSegment(channelId).addPathSegment("videos")
         if (!continuation.isNullOrBlank()) builder.addQueryParameter("continuation", continuation)
-        return parseYoutubeChannelPage(fetchJson(builder.build()))
+        val url = builder.build()
+        return if (!continuation.isNullOrBlank()) parseYoutubeChannelPage(fetchJson(url))
+        else channels.read(url.toString(), 90_000L) { parseYoutubeChannelPage(fetchJson(url)) }
     }
 
-    override suspend fun playback(video: YoutubeVideo): YoutubePlayback {
+    override suspend fun playback(video: YoutubeVideo): YoutubePlayback = playback(video, YoutubeDecodeCapabilities.BASELINE)
+
+    override suspend fun playback(video: YoutubeVideo, capabilities: YoutubeDecodeCapabilities): YoutubePlayback {
         val url = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
             .addPathSegments("api/v1/videos").addPathSegment(checkedId(video.id))
             .addQueryParameter("local", "false").build()
-        return parseYoutubePlayback(fetchJson(url), video.id)
+        return parseYoutubePlayback(fetchJson(url), video.id, capabilities, base)
     }
 
     private suspend fun fetchJson(url: HttpUrl): String = suspendCancellableCoroutine { continuation ->

@@ -33,7 +33,6 @@ internal class YoutubeDirectDataSource(
     private var chunkRemaining = 0L
     private var upstreamOpen = false
     private var shortResponses = 0
-    private var firstChunk = true
 
     override fun addTransferListener(transferListener: TransferListener) = upstream.addTransferListener(transferListener)
 
@@ -49,17 +48,13 @@ internal class YoutubeDirectDataSource(
         ranges = if (dataSpec.httpMethod == DataSpec.HTTP_METHOD_GET) YoutubeMediaRanges.create(url, size) else null
         val plan = ranges
         if (plan == null) {
-            Log.w("ArvioInvidious", "Media read: progressive (no safe known-length range plan)")
             upstreamOpen = true
-            return upstream.open(dataSpec).also {
-                Log.w("ArvioInvidious", "Progressive response length=$it; position=${dataSpec.position}")
-            }
+            return upstream.open(dataSpec)
         }
         if (dataSpec.position > plan.size) throw DataSourceException(PlaybackException.ERROR_CODE_IO_READ_POSITION_OUT_OF_RANGE)
         val available = plan.size - dataSpec.position
         val logicalLength = if (dataSpec.length == C.LENGTH_UNSET.toLong()) available else minOf(available, dataSpec.length)
         cursor = YoutubeRangeCursor(dataSpec.position, dataSpec.position + logicalLength, chunkSize)
-        Log.w("ArvioInvidious", "Media read: chunked; size=${plan.size}; position=${dataSpec.position}; length=$logicalLength")
         if (logicalLength > 0) openChunk()
         return logicalLength
     }
@@ -97,10 +92,6 @@ internal class YoutubeDirectDataSource(
             if (++shortResponses > 4) throw EOFException("Repeated short CDN chunks")
             Log.w("ArvioInvidious", "Short CDN chunk; requested=$requested received=$chunkRemaining")
         } else shortResponses = 0
-        if (firstChunk) {
-            Log.w("ArvioInvidious", "CDN first chunk opened; requested=$requested response=$returned")
-            firstChunk = false
-        }
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
@@ -134,7 +125,7 @@ internal class YoutubeDirectDataSource(
     override fun close() {
         try { closeUpstream() } finally {
             spec = null; ranges = null; cursor = null; chunkRemaining = 0L
-            firstChunk = true; shortResponses = 0
+            shortResponses = 0
         }
     }
 }
