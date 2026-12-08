@@ -688,15 +688,19 @@ val validatePrivateRelease = tasks.register("validatePrivateRelease") {
     description = "A private release must never be published with a debug key or without its update endpoint."
     doLast {
         val keystorePropertiesFile = rootProject.file("keystore.properties")
-        if (!keystorePropertiesFile.exists()) {
-            logger.warn("keystore.properties not found; skipping private release validation for local build.")
-            return@doLast
+        require(keystorePropertiesFile.isFile) {
+            "Private release requires keystore.properties. Use assembleSideloadDebug for local testing."
         }
         val appExtension = extensions.getByType<ApplicationExtension>()
         val config = appExtension.signingConfigs.getByName("release")
         require(config.storeFile?.isFile == true && !config.keyAlias.isNullOrBlank() &&
             !config.storePassword.isNullOrBlank() && !config.keyPassword.isNullOrBlank()) {
             "A release signing keystore is required: set keystore.properties. Never ship a debug-signed APK."
+        }
+        val debugConfig = appExtension.signingConfigs.getByName("debug")
+        require(config.storeFile?.canonicalFile != debugConfig.storeFile?.canonicalFile &&
+            !config.keyAlias.orEmpty().equals("androiddebugkey", ignoreCase = true)) {
+            "Refusing the standard Android debug signing configuration for a private release."
         }
         val manifestUrl = localSecretValue("PRIVATE_UPDATE_MANIFEST_URL")
         require(manifestUrl.startsWith("https://") && manifestUrl.endsWith(".json")) {

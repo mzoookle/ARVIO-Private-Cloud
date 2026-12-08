@@ -14,11 +14,11 @@ import "./youtube-web-player.css";
 
 type Props = { provider: InvidiousYoutubeProvider; origin: string; video: YoutubeVideo; onClose: () => void;
   accountId?: string; profileId: string; kids: boolean;
-  initialPositionMs?: number; onCheckpoint?: (sample: YoutubeCheckpoint, first: boolean) => Promise<boolean> };
+  historyAvailable: boolean; initialPositionMs?: number; onCheckpoint?: (sample: YoutubeCheckpoint, first: boolean) => Promise<boolean> };
 const fullscreenKey = "arvio.web.youtube.start-fullscreen.v1";
 
 /** One playback session across retries. Never store resolved stream URLs. */
-export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, profileId, kids, initialPositionMs = 0, onCheckpoint}: Props) {
+export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, profileId, kids, historyAvailable, initialPositionMs = 0, onCheckpoint}: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const sponsor = useSponsorPolicy(accountId, profileId, kids);
   const [tracker] = useState(() => new SponsorTracker());
@@ -28,6 +28,9 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
   const [syncFailed, setSyncFailed] = useState(false);
   const [startFullscreen, setStartFullscreen] = useState(false);
   const position = useRef(initialPositionMs);
+  // A session opened without a trustworthy history snapshot must never overwrite
+  // an unseen resume position if Cloud recovers while the video is playing.
+  const [historyEnabled] = useState(() => historyAvailable && !video.live && Boolean(onCheckpoint));
   const checkpoint = useRef(onCheckpoint);
   checkpoint.current = onCheckpoint;
   const [queue] = useState(() => new YoutubeCheckpointQueue(async (sample, first) => {
@@ -35,7 +38,7 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
     const ok = await checkpoint.current(sample, first);
     setSyncFailed(!ok);
     return ok;
-  }));
+  }, historyEnabled));
   useEffect(() => {
     try { setStartFullscreen(localStorage.getItem(fullscreenKey) === "true"); } catch { /* optional device preference */ }
     const node = dialog.current;
@@ -58,7 +61,7 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
     {failure ? <><header className="yt-heading"><h2>{video.title}</h2><button type="button" className="yt-button" autoFocus onClick={onClose}><X size={18}/>Close</button></header><div role="alert" className="yt-web-failure"><p>{failure}</p>
       <button type="button" className="yt-button" onClick={()=>{setFailure("");setAttempt(n=>n+1);}}><RotateCw size={16}/>Retry playback</button></div><div className="yt-actions"><a className="yt-button" href={provider.watchUrl(video)} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Open in Invidious</a></div></>
       : <DashSurface key={attempt} provider={provider} origin={origin} video={video} onFailure={setFailure}
-          onClose={onClose} allowComments={!kids && !video.live} historyEnabled={Boolean(onCheckpoint)} syncFailed={syncFailed} sponsorError={sponsor.error} position={position} queue={queue} sponsorPolicy={sponsor.policy} sponsorTracker={tracker} sponsorAuto={sponsorAuto} onSponsorAuto={setSponsorAuto} startFullscreen={startFullscreen} onStartFullscreen={rememberFullscreen}/>}
+          onClose={onClose} allowComments={!kids && !video.live} historyEnabled={historyEnabled} syncFailed={syncFailed} sponsorError={sponsor.error} position={position} queue={queue} sponsorPolicy={sponsor.policy} sponsorTracker={tracker} sponsorAuto={sponsorAuto} onSponsorAuto={setSponsorAuto} startFullscreen={startFullscreen} onStartFullscreen={rememberFullscreen}/>}
   </dialog>;
 }
 
@@ -304,6 +307,7 @@ function DashSurface({provider, origin, video, onFailure, onClose, allowComments
           {canFullscreen && <button type="button" className="yt-player-icon" aria-label={fullscreen?"Exit fullscreen":"Fullscreen"} title={fullscreen?"Exit fullscreen":"Fullscreen"} onClick={()=>void toggleFullscreen()}>{fullscreen?<Minimize size={20}/>:<Maximize size={20}/>}</button>}
         </>}/>
       {controlError && <p className="yt-player-message" role="status">{controlError}</p>}
+      {!video.live && !historyEnabled && <p className="yt-player-message" role="status">History was unavailable at startup. Progress will not be saved for this session; reopen after sync recovers.</p>}
       {syncFailed && <p className="yt-player-message" role="alert">Could not save YouTube playback progress. The next checkpoint will retry.</p>}
       {!video.live&&sponsorError&&<p className="yt-player-message" role="status">{sponsorError}</p>}
     </div>

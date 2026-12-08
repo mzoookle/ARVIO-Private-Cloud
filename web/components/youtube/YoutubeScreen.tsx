@@ -145,7 +145,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
         </div>
       </dialog>}
       {playing&&provider&&(playing.live||ready||syncError)&&<YoutubeWebPlayer key={playing.id} provider={provider} origin={origin} video={playing} accountId={accountId} profileId={profileId} kids={kids}
-        initialPositionMs={youtubeResumeStart(historyById.get(playing.id))}
+        historyAvailable={ready&&!syncError} initialPositionMs={youtubeResumeStart(historyById.get(playing.id))}
         onCheckpoint={async(sample,first)=>{const ok=await saveYoutubeCheckpoint(accountId,profileId,playing,sample,first);setCheckpointError(!ok);return ok;}} onClose={()=>setPlaying(null)}/>}
       {playing&&!playing.live&&!ready&&!syncError&&<div className="yt-actions" role="status">Loading playback history… <button className="yt-button" onClick={()=>setPlaying(null)}>Cancel</button></div>}
     </>}

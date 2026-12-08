@@ -4,7 +4,7 @@ import { mutateCloudPayload, pullRawPayload } from "../cloud";
 import { authClient } from "../store/clients";
 import { useYoutubeOrigin, saveYoutubeOrigin, defaultYoutubeOrigin } from "./config";
 import { normalizeYoutubeOrigin, type YoutubeVideo } from "./provider";
-import { applyYoutubeCheckpoint, type YoutubeCheckpoint } from "./playbackHistory";
+import { applyYoutubeCheckpoint, requireYoutubeProfileNotDeleted, type YoutubeCheckpoint } from "./playbackHistory";
 import { emptyLibrary, readLibrary, writeField, stamp, record, type LibraryField, type YoutubeLibrary } from "./library";
 
 const change = "arvio:youtube-cloud-changed";
@@ -20,6 +20,7 @@ export async function saveYoutubeCheckpoint(accountId: string | undefined, profi
       checkAccount(accountId);
       await mutateCloudPayload(authClient, root => {
         checkAccount(accountId);
+        requireYoutubeProfileNotDeleted(root, profileId);
         const before = readLibrary(root, profileId);
         const after = applyYoutubeCheckpoint(before, video, checkpoint, first);
         if (after !== before) writeField(root, profileId, "history", after);
@@ -119,6 +120,8 @@ export function useYoutubeLibrary(accountId:string|undefined,profileId:string) {
       if(accountId) {
         checkAccount(accountId);
         await mutateCloudPayload(authClient,root=>{
+          checkAccount(accountId);
+          requireYoutubeProfileNotDeleted(root, profileId);
           const before=readLibrary(root,profileId);
           writeField(root,profileId,field,transform(before));
         });

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./load.cjs');
-const { youtubeResumeStart, youtubeCheckpoint, applyYoutubeCheckpoint, YoutubeCheckpointQueue } = load('lib/youtube/playbackHistory.ts');
+const { youtubeResumeStart, youtubeCheckpoint, applyYoutubeCheckpoint, YoutubeCheckpointQueue, requireYoutubeProfileNotDeleted } = load('lib/youtube/playbackHistory.ts');
 const { youtubeQualities } = load('lib/youtube/quality.ts');
 const video = {id:'aBc123_-XyZ',title:'Video',author:'Channel',durationSeconds:120,live:false};
 const empty = () => ({subscriptions:[],history:[],watchLater:[],playlists:[]});
@@ -55,4 +55,26 @@ test('failed save retries latest checkpoint on next sample without a tight loop'
 test('quality labels sort by height but preserve DASH representation indices', () => {
   const qualities = youtubeQualities([{id:'low',height:480,codecs:'avc1.123',bandwidth:500000},{id:'high',height:2160,codecs:'av01.123',bandwidth:12000000},{id:'bad',height:0},{id:'high',height:2160},{id:'mid',height:1080,codec:'vp09.123'}]);
   assert.deepEqual(plain(qualities.map(q=>[q.id,q.label,q.index])),[['high','2160p · AV1',1],['mid','1080p · VP9',4],['low','480p · H.264',0]]);
+});
+
+test('a session opened without history remains read-only after Cloud recovers', async () => {
+  const writes = [];
+  let cloudAvailable = false;
+  const queue = new YoutubeCheckpointQueue(async (sample, first) => { writes.push([sample, first]); return cloudAvailable; }, false);
+  queue.submit({positionMs:1000}); await tick();
+  cloudAvailable = true;
+  queue.submit({positionMs:2000}); await tick();
+  queue.submit({positionMs:0}); await tick();
+  assert.deepEqual(writes, []);
+  const reopened = new YoutubeCheckpointQueue(async (sample, first) => { writes.push([sample, first]); return true; }, true);
+  reopened.submit({positionMs:30000}); await tick();
+  assert.deepEqual(writes, [[{positionMs:30000}, true]]);
+});
+test('deleted-profile tombstones prevent writes, including nested legacy JSON', () => {
+  for (const ids of [['removed'], JSON.stringify(['removed']), JSON.stringify(JSON.stringify(['removed']))]) {
+    assert.throws(() => requireYoutubeProfileNotDeleted({deletedProfileIds:ids}, 'removed'));
+    assert.doesNotThrow(() => requireYoutubeProfileNotDeleted({deletedProfileIds:ids}, 'active'));
+  }
+  assert.doesNotThrow(() => requireYoutubeProfileNotDeleted({}, 'active'));
+  for (const ids of ['not JSON', {}, 42]) assert.throws(() => requireYoutubeProfileNotDeleted({deletedProfileIds:ids}, 'active'));
 });

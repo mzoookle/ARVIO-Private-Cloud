@@ -45,7 +45,7 @@ function GlobalPlayback({accountId,profileId,provider,origin,video,onClose}:{acc
   const {library,ready,error}=useYoutubeLibrary(accountId,profileId);
   if(!ready&&!error&&!video.live)return <div role="status">Loading playback history… <button className="secondary" onClick={onClose}>Cancel</button></div>;
   return <YoutubeWebPlayer provider={provider} origin={origin} video={video} accountId={accountId} profileId={profileId} kids={false}
-    initialPositionMs={youtubeResumeStart(library.history.find(v=>v.id===video.id))}
+    historyAvailable={ready&&!error} initialPositionMs={youtubeResumeStart(library.history.find(v=>v.id===video.id))}
     onCheckpoint={(sample,first)=>saveYoutubeCheckpoint(accountId,profileId,video,sample,first)} onClose={onClose}/>;
 }
 

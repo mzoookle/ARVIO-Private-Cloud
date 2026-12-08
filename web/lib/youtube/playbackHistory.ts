@@ -32,14 +32,27 @@ export function applyYoutubeCheckpoint(lib: YoutubeLibrary, video: YoutubeVideo,
   return {...lib, history};
 }
 
+/** Cloud tombstones are authoritative even if an old player is still mounted. */
+export function requireYoutubeProfileNotDeleted(root: Record<string, unknown>, profileId: string): void {
+  const raw = root.deletedProfileIds;
+  // A malformed tombstone list must not be treated as permission to write.
+  let ids = raw;
+  for (let depth = 0; typeof ids === "string" && depth < 3; depth++) ids = JSON.parse(ids);
+  if (ids == null) return;
+  if (!Array.isArray(ids)) throw new Error("Invalid deleted-profile list");
+  if (ids.includes(profileId)) throw new Error("YouTube profile was deleted");
+}
+
 /** One in-flight write per playback session. Coalesce samples while Cloud is busy; retain failed samples for retry. */
 export class YoutubeCheckpointQueue {
   private started = false;
   private saved: YoutubeCheckpoint | null = null;
   private pending: YoutubeCheckpoint | null = null;
   private running = false;
-  constructor(private readonly write: (sample: YoutubeCheckpoint, first: boolean) => Promise<boolean>) {}
+  constructor(private readonly write: (sample: YoutubeCheckpoint, first: boolean) => Promise<boolean>,
+    private readonly enabled = true) {}
   submit(sample: YoutubeCheckpoint) {
+    if (!this.enabled) return;
     this.pending = sample;
     if (!this.running) void this.drain();
   }
