@@ -30,6 +30,8 @@ Keep the `/watch` page, website catch-all and Companion routes under your existi
 
 ## Playback and supported platforms
 
+On Android, use the microphone in the YouTube search field when a system speech recognizer is available. It uses the same voice-search and microphone permission flow as ARVIO's main search: partial speech fills the field, the final phrase runs a YouTube search, and Back cancels active listening. On TV, move focus toward the end of the search field to reach the microphone. Web supports typed YouTube search.
+
 | Capability | Android mobile / TV | Web |
 |---|---|---|
 | Search, channel browsing, latest uploads | Yes | Yes |
@@ -47,7 +49,7 @@ On Android, regular videos default to Auto quality. The selector offers compatib
 
 ### Android playback controls
 
-Reveal the native player controls by tapping the video on mobile or using the TV remote. The fullscreen button toggles immersive playback; Back exits fullscreen before closing the player. Open **YouTube playback options** from the additional button in the native controller (separate from Media3's standard settings gear).
+The native player starts with its controls hidden. Reveal them by tapping the video on mobile or using the TV remote. The fullscreen button toggles immersive playback; Back closes playback directly and returns to the YouTube screen, even in fullscreen. Back inside an open player options menu dismisses that menu first. Open **YouTube playback options** from the additional button in the native controller (separate from Media3's standard settings gear).
 
 The options include available quality selections, Restart video for regular videos, Start fullscreen, SponsorBlock controls when segments are available, Close, and external playback options. The Start fullscreen preference is saved on the current device and defaults to Off; it is not a Private Cloud setting. Changing quality can depend on the source formats and device capabilities.
 
@@ -84,7 +86,9 @@ SponsorBlock supplies community-submitted timestamps for segments within regular
 
 Automatic skipping starts enabled for each playback session when segments are available. In **YouTube playback options**, toggle Auto skip, choose Skip segment when inside a segment, or choose Undo skip to return to the previous skip position. The per-playback Auto skip toggle is not a synchronized preference. The player displays a brief skip notification. Undo and manual skip require a seekable stream. Live streams are excluded.
 
-The SponsorBlock origin is shared across the connected Private Cloud account; the selected categories are per-profile. Without cloud synchronization, the configuration is local. Only adults can modify these settings. Disabling the server is an explicit setting and synchronizes across supported Android clients. Web continues to use the external Invidious watch page and does not perform native SponsorBlock skipping.
+The SponsorBlock origin is shared across the connected Private Cloud account; adult profiles have their own category selections. Without cloud synchronization, the configuration is local. Only adults can modify these settings. Disabling the server is an explicit setting and synchronizes across supported Android clients. Web continues to use the external Invidious watch page and does not perform native SponsorBlock skipping.
+
+Kids profiles with YouTube enabled inherit the oldest adult profile's selected SponsorBlock categories (profile ID breaks creation-time ties). This is a live, read-only policy lookup, not a copy of the adult's library: changes apply when the adult's existing settings sync to the device, an explicit empty category selection remains empty, and if no adult or saved selection exists the normal Sponsor-only default applies. The account-wide server disable still applies. Kids cannot edit the instance or category settings; their own history, resume, subscriptions and playlists remain separate. SponsorBlock is not an age filter, and the existing parental YouTube opt-in is unchanged. Per-video skip controls remain session-only.
 
 The Android client queries `/api/skipSegments/<hash-prefix>` with selected categories and the skip action, filters the response for the exact video, and validates segment boundaries before seeking. The selected server receives the hash prefix and normal connection metadata; no ARVIO authentication is sent. This is not anonymity. Requests do not follow redirects and are time-limited; unavailable servers, missing segments, and invalid responses do not block playback. SponsorBlock does not remove advertisements delivered by YouTube itself.
 

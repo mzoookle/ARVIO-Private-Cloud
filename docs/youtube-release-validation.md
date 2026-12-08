@@ -31,7 +31,10 @@ Release candidate: feature branch `feat-Youtube-by-Invidious-API`, including all
 - [ ] Mixed SponsorBlock categories retain separate colors on a single native seek bar, including pink non-music sections.
 - [ ] Auto skip, manual skip and undo work; disabled categories do not skip; replay, seeks and quality switching do not cause skip loops.
 - [ ] ARVIO player-options button and original Media3 gear remain usable on phone and TV, including fullscreen; back closes menu and restores focus.
-- [ ] Fullscreen toggle, start fullscreen preference, system bar restoration and exit/back preserve playback state.
+- [ ] Playback starts with controls hidden; tapping the video or pressing a D-pad key reveals them. Normal pause/resume and the player gear/options remain usable.
+- [ ] Fullscreen toggle and start fullscreen preference work; one Back press during playback closes the player in either presentation mode, restores system bars, and preserves the resume checkpoint.
+- [ ] YouTube search microphone appears on speech-capable Android devices; verify permission grant/denial, partial text, automatic final search, cancel on Back, and D-pad focus/activation. Confirm typed search still works and no microphone is shown on unsupported devices.
+- [ ] Redundant YouTube page heading is absent on Android and Web; navigation and instance settings remain reachable.
 - [ ] Restart app, switch profile and reconnect cloud; check settings persistence and library integrity.
 - [ ] Regression: normal movies/TV playback, themed episode-only watched indicator, music server settings/search, Live TV and account sign-in remain working.
 

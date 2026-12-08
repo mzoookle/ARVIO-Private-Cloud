@@ -2,6 +2,9 @@ package com.arflix.tv.ui.screens.search
 
 import com.arflix.tv.ui.components.LocalBottomBarInset
 import com.arflix.tv.ui.components.LocalBottomBarHeight
+import com.arflix.tv.ui.components.YoutubeNavigation
+import com.arflix.tv.youtube.InvidiousYoutubeProvider
+import com.arflix.tv.youtube.YoutubeVideo
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.BackHandler
@@ -178,20 +181,35 @@ fun SearchScreen(
     val searchBarWidth = if (isTouchDevice) configuration.screenWidthDp.dp - 32.dp
         else (configuration.screenWidthDp.dp * 0.48f).coerceIn(460.dp, 680.dp)
 
+    val youtubeRoute = searchYoutubeRoute(currentProfile, kidsFilterState.level, YoutubeNavigation.baseUrl)
+    LaunchedEffect(youtubeRoute) { viewModel.reconcileYouTubeRoute(youtubeRoute) }
+    // Show the category before the account-wide Invidious configuration has loaded.
+    // The selected mode still requires a valid provider or the existing kids corpus.
+    val youtubeCategoryVisible = youtubeRoute.showYoutubeCategory(
+        viewModel.youTubeSearchAvailable, viewModel.invidiousSearchAvailable)
+    val youtubeModeAvailable = youtubeRoute.canEnterYoutubeOnly(
+        viewModel.youTubeSearchAvailable, viewModel.invidiousSearchAvailable)
+    val youtubeOnly = uiState.youtubeOnly && youtubeModeAvailable
+    val visibleYouTube = uiState.youTube.takeIf { it.route == youtubeRoute } ?: YouTubeSearch()
+    val invidiousProvider = remember(youtubeRoute) { youtubeRoute.origin?.let(::InvidiousYoutubeProvider) }
+    var invidiousVideo by remember(youtubeRoute) { mutableStateOf<YoutubeVideo?>(null) }
+    var restoreInvidiousFocus by remember(youtubeRoute) { mutableStateOf(false) }
+
     val hasSearchResults = uiState.movieResults.isNotEmpty() || uiState.tvResults.isNotEmpty() || uiState.personResults.isNotEmpty()
     val hasAiResults = uiState.isAiSearch && uiState.aiResults.isNotEmpty()
     val searchTopResults = uiState.results
     // The on-demand YouTube row goes first on TV; it also shows when nothing else was found.
     // On phones and tablets the real results come first and YouTube follows them.
     val youTubeRow = youTubeSearchCategory(
-        state = uiState,
-        available = viewModel.youTubeSearchAvailable,
-        isKidsProfile = kidsFilterState.isActive,
+        state = uiState.copy(youTube = visibleYouTube),
+        available = youtubeRoute.canSearchYoutube(viewModel.youTubeSearchAvailable, viewModel.invidiousSearchAvailable),
+        isKidsProfile = youtubeRoute.kidsLevel != null,
         hasSearchResults = hasSearchResults
     )
 
     // Determine which categories to show in rows (filter out empty ones)
     val activeCategories: List<Category> = when {
+        youtubeOnly -> listOfNotNull(youTubeRow)
         hasSearchResults || youTubeRow != null -> {
             val list = mutableListOf<Category>()
             val topResultsTitle = if (isTouchDevice) stringResource(R.string.search_top_results)
@@ -296,8 +314,30 @@ fun SearchScreen(
             }
         )
     }
-    val quickFilters = discoverChips(state = uiState, certifications = certifications, actions = filterActions)
-    val openPanelSpec = openPanel?.let { filterPanelSpec(it, uiState, certifications, filterActions) }
+    val quickFilters = discoverChips(state = uiState, certifications = certifications, actions = filterActions,
+        showYoutube = youtubeCategoryVisible, onSelectYoutube = {
+            openPanel = null
+            openDropdown = null
+            focusedFilterIndex = 0
+            if (youtubeModeAvailable) {
+                viewModel.selectYouTubeOnly(youtubeRoute)
+            } else if (currentProfile?.isKidsProfile == false && youtubeRoute.kidsLevel == null) {
+                // Never silently search the legacy unrestricted API from the new category.
+                YoutubeNavigation.configure()
+            }
+        })
+    // Log only feature flags and rendered labels, never profile identifiers or server URLs.
+    val typeSegments = quickFilters.firstOrNull()?.segments.orEmpty()
+    LaunchedEffect(youtubeCategoryVisible, youtubeModeAvailable, youtubeRoute.profileId != null,
+        youtubeRoute.kidsLevel != null, youtubeRoute.origin != null, typeSegments) {
+        android.util.Log.i("ArvioYoutubeSearch", "category-v4 flavor=${com.arflix.tv.BuildConfig.FLAVOR}" +
+            " legacySearchAvailable=${viewModel.youTubeSearchAvailable}" +
+            " invidiousSearchAvailable=${viewModel.invidiousSearchAvailable} profilePresent=${youtubeRoute.profileId != null}" +
+            " kids=${youtubeRoute.kidsLevel != null} configured=${youtubeRoute.origin != null}" +
+            " categoryVisible=$youtubeCategoryVisible modeAvailable=$youtubeModeAvailable segments=$typeSegments")
+    }
+    val openPanelSpec = openPanel?.takeIf { !youtubeOnly && uiState.query.isEmpty() }
+        ?.let { filterPanelSpec(it, uiState, certifications, filterActions) }
     // The exact-year section appears with the decade and vanishes with it, so the remembered
     // position has to be checked against the panel as it is now.
     val panelShapes = openPanelSpec?.shapes
@@ -307,7 +347,7 @@ fun SearchScreen(
     LaunchedEffect(quickFilters.size) {
         focusedFilterIndex = focusedFilterIndex.coerceIn(0, (quickFilters.size - 1).coerceAtLeast(0))
     }
-    LaunchedEffect(uiState.query, activeCategories.size, hasAiResults) {
+    LaunchedEffect(uiState.query, activeCategories.map { it.items.size }, hasAiResults) {
         currentRowIndex = currentRowIndex.coerceIn(0, (activeCategories.size - 1).coerceAtLeast(0))
         val maxItem = (activeCategories.getOrNull(currentRowIndex)?.items?.size ?: 1) - 1
         currentItemIndex = currentItemIndex.coerceIn(0, maxItem.coerceAtLeast(0))
@@ -316,6 +356,7 @@ fun SearchScreen(
     // meaningless. Every filter belongs in this key — a missing one leaves the focus sitting on
     // the row and card index of a list that is no longer there.
     val filterSelection = listOf(
+        youtubeOnly,
         uiState.selectedType,
         uiState.selectedGenres.joinToString(",") { it.id.toString() },
         uiState.matchAllGenres,
@@ -342,8 +383,10 @@ fun SearchScreen(
         }
     }
 
-    LaunchedEffect(uiState.isLoading, enterResultsOnLoad) {
-        if (enterResultsOnLoad && !uiState.isLoading) {
+    val waitingForYoutube = youtubeOnly && uiState.query.isNotBlank() &&
+        visibleYouTube.status in setOf(YouTubeSearchStatus.IDLE, YouTubeSearchStatus.LOADING)
+    LaunchedEffect(uiState.isLoading, enterResultsOnLoad, waitingForYoutube) {
+        if (enterResultsOnLoad && !uiState.isLoading && !waitingForYoutube) {
             enterResultsOnLoad = false
             if (activeCategories.isNotEmpty()) {
                 focusZone = FocusZone.RESULTS
@@ -424,13 +467,33 @@ fun SearchScreen(
         searchEditRequestNonce++
     }
 
-    val showFilters = uiState.query.isEmpty()
-    val showRecent = showFilters && recentSearches.isNotEmpty()
+    val showFilters = uiState.query.isEmpty() || youtubeCategoryVisible
+    val showRecent = uiState.query.isEmpty() && recentSearches.isNotEmpty()
     // Opening a title from the results keeps the query among the recent searches.
     val openSearchResult: (MediaItem) -> Unit = { item ->
         viewModel.rememberSearch()
-        if (item.isYouTubeSearchAction()) viewModel.searchYouTube()
-        else onNavigateToDetails(item.mediaType, item.id)
+        when {
+            item.isYouTubeSearchAction() -> viewModel.searchYouTube(youtubeRoute)
+            item.isInvidiousSearchVideo() -> {
+                if (viewModel.invidiousSearchAvailable && invidiousProvider != null && visibleYouTube.query == uiState.query.trim()) {
+                    visibleYouTube.invidiousVideos.firstOrNull { it.id == item.addonNativeId }?.let { video ->
+                        voiceSearch.cancel()
+                        keyboardController?.hide()
+                        invidiousVideo = video
+                    }
+                }
+            }
+            else -> onNavigateToDetails(item.mediaType, item.id)
+        }
+    }
+    LaunchedEffect(invidiousVideo, restoreInvidiousFocus) {
+        if (invidiousVideo == null && restoreInvidiousFocus) {
+            if (!isTouchDevice) {
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { resultsFocusRequester.requestFocus() }
+            }
+            restoreInvidiousFocus = false
+        }
     }
     fun focusRecent() {
         focusZone = FocusZone.RECENT
@@ -484,7 +547,7 @@ fun SearchScreen(
         }
     }
     // Rows while nothing is filtered, one endlessly paging grid from the first filter on (H9).
-    val showGrid = showFilters && uiState.hasDiscoverFilters
+    val showGrid = !youtubeOnly && uiState.query.isEmpty() && uiState.hasDiscoverFilters
     val gridSlotCount = gridItems.size + if ((uiState.gridLoadFailed || uiState.gridScanPaused)) 1 else 0
     val hasGridResults = showGrid && gridSlotCount > 0
     val canEnterResults = activeCategories.isNotEmpty() || hasAiResults || hasGridResults
@@ -1012,6 +1075,9 @@ fun SearchScreen(
 
             // ── Content ──
             when {
+                youtubeOnly && uiState.query.isBlank() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(stringResource(R.string.youtube_start), style = ArflixTypography.body, color = TextSecondary)
+                }
                 uiState.isLoading && !hasSearchResults -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingIndicator(color = Pink, size = 48.dp) }
 
                 hasAiResults -> {
@@ -1120,6 +1186,14 @@ fun SearchScreen(
                         openDropdown = null
                     }
                 )
+            }
+        }
+    }
+    if (viewModel.invidiousSearchAvailable && invidiousProvider != null && currentProfile != null) {
+        invidiousVideo?.let { video ->
+            SearchYoutubePlayback(invidiousProvider, video, currentProfile.id, isTouchDevice) {
+                invidiousVideo = null
+                restoreInvidiousFocus = true
             }
         }
     }

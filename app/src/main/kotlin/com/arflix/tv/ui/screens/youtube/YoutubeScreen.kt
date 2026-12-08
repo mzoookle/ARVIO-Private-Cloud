@@ -14,11 +14,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -32,10 +35,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
@@ -45,6 +50,8 @@ import com.arflix.tv.R
 import com.arflix.tv.data.model.Profile
 import com.arflix.tv.ui.components.*
 import com.arflix.tv.ui.skin.resolveAccentColor
+import com.arflix.tv.ui.screens.search.VoiceSearch
+import com.arflix.tv.ui.screens.search.rememberVoiceSearch
 import com.arflix.tv.youtube.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -67,6 +74,13 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
     val context = LocalContext.current
     val base = YoutubeNavigation.baseUrl
     val sponsorOrigin by remember(context.applicationContext) { youtubeSponsorOrigin(context) }.collectAsState(initial = "")
+    // Kids inherit a read-only household category policy; adults retain their own selection.
+    val inheritedSponsorCategories = if (currentProfile.isKidsProfile) {
+        val categories by remember(context.applicationContext, currentProfile.id) {
+            youtubeInheritedSponsorCategories(context)
+        }.collectAsState(initial = emptySet())
+        categories
+    } else emptySet()
     var sponsorCategoriesOpen by remember { mutableStateOf(false) }
     var sponsorSettingsOpen by remember { mutableStateOf(false) }
     val store = remember(context.applicationContext, currentProfile.id) { YoutubeLibraryStore(context, currentProfile.id) }
@@ -157,7 +171,16 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
             section = YoutubeSection.SEARCH; submitted = query.trim().take(200); page = 1; attempt++; playbackError = false
         }
     }
+    val voiceSearch = rememberVoiceSearch(
+        onPartial = { query = it.take(200) },
+        onResult = { spoken -> query = spoken.take(200); submit() },
+    )
+    val submitTyped = { voiceSearch.cancel(); submit() }
+    LaunchedEffect(selectedVideo, detailVideo) {
+        if (selectedVideo != null || detailVideo != null) voiceSearch.cancel()
+    }
     fun open(url: String, chooser: Boolean) {
+        voiceSearch.cancel()
         playbackError = false
         try {
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
@@ -176,6 +199,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
     LaunchedEffect(section) { gridState.scrollToItem(0) }
     ReconcileTopBarFocus(topIndex, hasProfile) { topIndex = it }
     BackHandler {
+        if (voiceSearch.cancelIfListening()) return@BackHandler
         section = when (section) {
             YoutubeSection.SEARCH -> { onBack(); YoutubeSection.SEARCH }
             YoutubeSection.CHANNEL -> channelBackSection
@@ -205,10 +229,11 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.youtube_title), color = Color.White, style = MaterialTheme.typography.headlineMedium)
-                    YoutubeField(query, { query = it.take(200) }, stringResource(R.string.youtube_search), accent, Modifier.focusRequester(firstFocus), ImeAction.Search, touch, submit)
+                    YoutubeField(query, { query = it.take(200) }, stringResource(R.string.youtube_search), accent,
+                        Modifier.focusRequester(firstFocus), ImeAction.Search, touch,
+                        voiceSearch = voiceSearch, submit = submitTyped)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        YoutubeButton(stringResource(R.string.invidious_search_button), accent, enabled = query.isNotBlank()) { submit() }
+                        YoutubeButton(stringResource(R.string.invidious_search_button), accent, enabled = query.isNotBlank()) { submitTyped() }
                         if (!currentProfile.isKidsProfile) {
                             YoutubeButton(stringResource(R.string.youtube_settings), accent) { YoutubeNavigation.configure() }
                             YoutubeButton(stringResource(R.string.invidious_sponsorblock_settings), accent) { sponsorSettingsOpen = true }
@@ -394,7 +419,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 onExternalApp = { selectedVideo = null; open(youtubeExternalUrl(video), true) },
                 initialPositionMs = initialPosition,
                 sponsorOrigin = sponsorOrigin,
-                sponsorCategories = library?.sponsorCategories ?: defaultYoutubeSponsorCategories,
+                sponsorCategories = if (currentProfile.isKidsProfile) inheritedSponsorCategories
+                    else library?.sponsorCategories ?: defaultYoutubeSponsorCategories,
                 onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
             )
         }
@@ -634,12 +660,23 @@ private fun YoutubeAlertDialog(
 }
 
 @Composable
-private fun YoutubeField(value: String, change: (String) -> Unit, label: String, accent: Color, modifier: Modifier, ime: ImeAction, touch: Boolean, submit: () -> Unit) {
+private fun YoutubeField(value: String, change: (String) -> Unit, label: String, accent: Color, modifier: Modifier, ime: ImeAction, touch: Boolean, voiceSearch: VoiceSearch? = null, submit: () -> Unit) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    OutlinedTextField(value = value, onValueChange = change, label = { Text(label) }, singleLine = true,
+    val micFocus = remember { FocusRequester() }
+    var micFocused by remember { mutableStateOf(false) }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val keyboardVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val towardMic = if (rtl) Key.DirectionLeft else Key.DirectionRight
+    OutlinedTextField(value = value, onValueChange = change,
+        label = { Text(if (voiceSearch?.isListening == true) stringResource(R.string.search_voice_listening) else label) }, singleLine = true,
         modifier = modifier.fillMaxWidth().onPreviewKeyEvent { event ->
-            if (touch) return@onPreviewKeyEvent false
+            // Let the microphone handle its own Enter/Center click rather than opening the IME.
+            if (touch || micFocused) return@onPreviewKeyEvent false
+            if (voiceSearch?.isAvailable == true && !keyboardVisible && event.key == towardMic) {
+                if (event.type == KeyEventType.KeyDown) micFocus.requestFocus()
+                return@onPreviewKeyEvent true
+            }
             when (event.key) {
                 Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> { if (event.type == KeyEventType.KeyDown) keyboard?.show(); true }
                 Key.DirectionUp -> { if (event.type == KeyEventType.KeyDown) focus.moveFocus(FocusDirection.Up); true }
@@ -647,6 +684,24 @@ private fun YoutubeField(value: String, change: (String) -> Unit, label: String,
                 else -> false
             }
         },
+        trailingIcon = if (voiceSearch?.isAvailable == true) {
+            {
+                IconButton(onClick = { keyboard?.hide(); voiceSearch.toggle() },
+                    modifier = Modifier.focusRequester(micFocus).onFocusChanged { micFocused = it.isFocused }
+                        .testTag("youtube-search-voice")) {
+                    Box(Modifier.size(34.dp).clip(CircleShape)
+                        .background(when {
+                            voiceSearch.isListening -> Color(0xFFEC4899)
+                            micFocused -> accent
+                            else -> Color.White.copy(alpha = 0.08f)
+                        }), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Mic, contentDescription = stringResource(R.string.search_voice),
+                            tint = if (micFocused && !voiceSearch.isListening) Color.Black else Color.White,
+                            modifier = Modifier.size(18.dp))
+                    }
+                }
+            }
+        } else null,
         keyboardOptions = KeyboardOptions(imeAction = ime), keyboardActions = KeyboardActions(onDone = { submit() }, onSearch = { submit() }),
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, cursorColor = accent, focusedLabelColor = accent, focusedTextColor = Color.White, unfocusedTextColor = Color.White))
 }

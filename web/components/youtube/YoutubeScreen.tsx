@@ -111,7 +111,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
   const isSubscribed=(v:YoutubeVideo)=>library.subscriptions.some(c=>c.id===v.authorId);
   function toggleSubscription(c:YoutubeChannel){void edit("subscriptions",lib=>({...lib,subscriptions:lib.subscriptions.some(s=>s.id===c.id)?lib.subscriptions.filter(s=>s.id!==c.id):lib.subscriptions.length<200?[...lib.subscriptions,c]:lib.subscriptions}));}
   return <section className="screen yt-screen" aria-label="YouTube">
-    <header className="yt-heading"><h1>YouTube</h1>{origin&&!setup&&!kids&&<button className="yt-button" onClick={()=>{close();setUrl(origin);setSetup(true);}}><Settings size={18}/>Instance settings</button>}</header>
+    {origin&&!setup&&!kids&&<header className="yt-heading"><button className="yt-button" onClick={()=>{close();setUrl(origin);setSetup(true);}}><Settings size={18}/>Instance settings</button></header>}
     {configError&&<p role="alert">{configError}</p>}
     {setup||!origin ? kids?<p>YouTube has not been configured by an adult.</p>:<form className="yt-config" onSubmit={e=>{e.preventDefault();void save();}}>
       <p>Configure your Invidious instance. When connected to ARVIO Cloud, the URL is shared across profiles and devices.</p>

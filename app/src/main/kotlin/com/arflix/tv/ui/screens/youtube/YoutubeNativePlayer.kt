@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.compose.foundation.layout.*
@@ -175,7 +176,7 @@ internal fun YoutubeNativePlayerDialog(
         onDispose { lease.close() }
     }
     Dialog(
-        onDismissRequest = { if (immersive) fullscreen = false else onClose() },
+        onDismissRequest = onClose,
         properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false,
             decorFitsSystemWindows = false),
     ) {
@@ -399,6 +400,7 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
     // A fresh player can report position zero while preparing. Do not overwrite a saved
     // position until this surface is ready and the user actually started playback.
     var playedOnSurface by remember(player) { mutableStateOf(false) }
+    val nativeView = remember(player) { arrayOfNulls<PlayerView>(1) }
     fun checkpoint(allowStart: Boolean = false) {
         if (!playedOnSurface && !(previouslyStarted && player.playbackState == Player.STATE_READY)) return
         currentOnProgress(player.currentPosition.coerceAtLeast(0L), player.duration,
@@ -408,6 +410,14 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 if (isPlaying) {
+                    if (!playedOnSurface) {
+                        // Start without the controller; restore normal automatic pause/end controls
+                        // only after playback begins, without stealing focus on TV.
+                        nativeView[0]?.let { view ->
+                            view.controllerAutoShow = true
+                            view.hideController()
+                        }
+                    }
                     playedOnSurface = true
                     currentOnStarted()
                     checkpoint(allowStart = true)
@@ -495,7 +505,6 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
     var optionsOpen by remember(player) { mutableStateOf(false) }
     var restoreOptionsFocus by remember(player) { mutableStateOf(false) }
     val nativeOptions = remember(player) { arrayOfNulls<View>(1) }
-    val nativeView = remember(player) { arrayOfNulls<PlayerView>(1) }
     val menuFocus = remember { FocusRequester() }
     fun dismissOptions() {
         optionsOpen = false
@@ -525,7 +534,7 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
                 (LayoutInflater.from(ctx).inflate(R.layout.arvio_youtube_player, null, false) as PlayerView).apply {
                     nativeView[0] = this
                     useController = true
-                    controllerAutoShow = true
+                    controllerAutoShow = playedOnSurface || player.isPlaying
                     setShowNextButton(false)
                     setShowPreviousButton(false)
                     setShowFastForwardButton(true)
@@ -550,7 +559,14 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
                         nativeOptions[0] = button
                     }
                     this.player = player
-                    if (!touch) { isFocusable = true; post { requestFocus(); showController() } }
+                    hideController()
+                    if (!touch) {
+                        // Focus the player itself while controls are hidden. Media3 reveals
+                        // its controls on D-pad input; don't preselect the gear at startup.
+                        descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                        isFocusable = true
+                        post { requestFocus() }
+                    }
                 }
             },
             update = {

@@ -1,7 +1,6 @@
 .yt-screen { padding: max(110px, calc(var(--topnav-bottom, 90px) + 20px)) clamp(18px, 4vw, 64px) 110px; gap: 22px; }
 .yt-heading,.yt-actions,.yt-search { display:flex; align-items:center; flex-wrap:wrap; gap:12px; }
 .yt-heading { justify-content:space-between; }
-.yt-heading h1 { margin:0; font-size:clamp(25px, 3vw, 44px); }
 .yt-config { display:grid; gap:16px; max-width:680px; padding:22px; border:1px solid var(--line); border-radius:16px; background:var(--bg-card); }
 .yt-config p { margin:0; color:var(--muted); }
 .yt-config label { display:grid; gap:8px; }
