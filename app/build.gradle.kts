@@ -71,7 +71,7 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.arvio.tv"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Fire TV devices can be as low as Android 7.1 (API 25) or lower depending on model/OS.
-        minSdk = 23
+        minSdk = 24
         //noinspection OldTargetApi
         targetSdk = 36
         versionCode = 325
@@ -691,7 +691,7 @@ val validatePrivateRelease = tasks.register("validatePrivateRelease") {
         require(keystorePropertiesFile.isFile) {
             "Private release requires keystore.properties. Use assembleSideloadDebug for local testing."
         }
-        val appExtension = extensions.getByType<ApplicationExtension>()
+        val appExtension = project.extensions.getByType<ApplicationExtension>()
         val config = appExtension.signingConfigs.getByName("release")
         require(config.storeFile?.isFile == true && !config.keyAlias.isNullOrBlank() &&
             !config.storePassword.isNullOrBlank() && !config.keyPassword.isNullOrBlank()) {
