@@ -5,7 +5,6 @@ import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -37,7 +36,7 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, onDism
     var comments by remember { mutableStateOf(prefs.getBoolean("show_comments", true)) }
     var quality by remember { mutableStateOf(readYoutubeDefaultQuality(prefs)) }
     val firstFocus = remember { FocusRequester() }
-    AlertDialog(onDismissRequest = onDismiss,
+    YoutubeAlertDialog(accent = accent, onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.invidious_playback_defaults)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {

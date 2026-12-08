@@ -629,7 +629,7 @@ fun YoutubeSetupDialog(touch: Boolean, onDismiss: () -> Unit) {
 
 /** Bridge the TV Material3 palette for all standard Material3 YouTube dialogs. */
 @Composable
-private fun YoutubeAlertDialog(
+internal fun YoutubeAlertDialog(
     accent: Color,
     onDismissRequest: () -> Unit,
     title: @Composable () -> Unit,
