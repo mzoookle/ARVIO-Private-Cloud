@@ -1,0 +1,18 @@
+dialog.yt-web-player {
+  position: fixed; inset: 0; margin: auto; box-sizing: border-box;
+  width: min(1120px, calc(100% - 24px)); max-width: none;
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
+  overflow: auto; overscroll-behavior: contain;
+  padding: clamp(12px, 2vw, 24px); border-radius: 16px;
+  border: 1px solid var(--line, #444); color: var(--text, #fff);
+  background: var(--bg-card, #171717); color-scheme: dark;
+}
+dialog.yt-web-player[open] { display: grid; gap: 14px; }
+dialog.yt-web-player::backdrop { background: #000d; }
+.yt-web-player h2 { margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: clamp(16px, 2.4vw, 24px); }
+.yt-web-surface { min-width: 0; }
+.yt-web-surface video { display: block; width: 100%; aspect-ratio: 16/9; max-height: 67vh; max-height: 67dvh; object-fit: contain; background: #000; border-radius: 8px; }
+.yt-web-status { padding-top: 6px; font-size: 13px; color: var(--muted, #aaa); }
+.yt-web-player .yt-status { margin: 0; font-size: 13px; }
+.yt-web-failure { padding: 20px; border: 1px solid var(--line, #444); border-radius: 10px; }
+.yt-web-player :is(button,a,video):focus-visible { outline: 3px solid var(--accent,#fff); outline-offset: 3px; }

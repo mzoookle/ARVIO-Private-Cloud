@@ -36,14 +36,20 @@ On Android, use the microphone in the YouTube search field when a system speech 
 |---|---|---|
 | Search, channel browsing, latest uploads | Yes | Yes |
 | Subscriptions, Watch Later, playlists, history management | Yes | Yes |
-| Native regular-video playback | Direct Google CDN | No |
+| Native regular-video playback | Direct Google CDN | Proxied DASH (Phase 8a) |
 | Manual quality, VP9/AV1/Opus, higher resolutions, HDR | Device/stream dependent | Invidious website controls |
 | Native live streams | Conditional on a compatible HLS manifest | No |
 | Playback checkpoints and resume | Yes | View synchronized Android checkpoints |
 | Fullscreen and start-fullscreen preference | Yes | External website controls |
 | SponsorBlock, category-colored timeline and skip controls | Yes, optional | Not integrated |
 
-On Web, clicking a video opens the configured Invidious watch page in a new tab. Authenticate with the reverse proxy if prompted. Details remains inside ARVIO, with Open in Invidious as the first playback action and Open on YouTube last. External playback does not report progress or completion to ARVIO and does not automatically create a history entry.
+On Web, selecting a regular video in the dedicated YouTube tab opens the ARVIO DASH player. Browser-native controls provide play/pause, seeking, volume and fullscreen where supported. Automatic bitrate selection is provided by dash.js; manual quality selection, native live streams, global-search playback, SponsorBlock and synchronized playback checkpoints are later phases. The external Invidious link remains available, including for live streams. Neither native nor external Web playback updates history or resume in Phase 8a.
+
+### Web proxied DASH (Phase 8a)
+
+Enable video proxying and DASH on your Invidious instance. The Web client fetches fresh `/api/v1/videos/<id>?local=true` metadata and requests a proxied DASH MPD from `/api/manifest/dash/id/<id>?local=true` (or a same-origin Companion manifest URL supplied by the API). ARVIO does not transcode or proxy media. Configure CORS for the ARVIO Web origin on the actual manifest and media paths, including byte-range requests and their responses. Keep the internal Companion API and administrative paths private; do not expose or supply Companion secrets to the browser. Separate-origin Companion delivery is not supported by this initial implementation; use a same-origin reverse proxy or the external player.
+
+If playback fails, inspect the browser Network tab for the MPD, audio/video requests and `206 Partial Content`. Inspect the status and CORS headers, but redact signed query strings. Keep any configured access checks intact. An HTTP 401/403 or a redirect to interactive authentication requires a deployment-specific decision, not a bypass. If DASH is not supported by the browser or the instance does not supply a playable MPD, use **Open in Invidious**. Verify playback, audio, seeking, closing/reopening and that the displayed decoded resolution can exceed 480p when available.
 
 On Android, regular videos default to Auto quality. The selector offers compatible stream resolutions reported by Invidious and supported by the device, including up to 2160p where available. H.264/AAC remains the compatibility path. Native media requests use direct HTTPS Google CDN URLs, bounded reads for known media lengths, and restricted redirects. Signed stream URLs are fetched fresh for playback and are not persisted or included in the metadata cache.
 

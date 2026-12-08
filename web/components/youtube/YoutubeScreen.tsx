@@ -7,6 +7,7 @@ import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { InvidiousYoutubeProvider, normalizeYoutubeOrigin, type YoutubeVideo } from "@/lib/youtube/provider";
 import { toggleVideo, type YoutubeChannel } from "@/lib/youtube/library";
 import { loadSubscriptionFeed } from "@/lib/youtube/feed";
+import { YoutubeWebPlayer } from "./YoutubeWebPlayer";
 import "./youtube.css";
 
 type Tab = "Search" | "Latest uploads" | "Subscriptions" | "History" | "Playlists";
@@ -38,6 +39,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
   const [name,setName]=useState("");
   const [confirm,setConfirm]=useState<"history"|"playlist"|null>(null);
   const [selected,setSelected]=useState<YoutubeVideo|null>(null);
+  const [playing,setPlaying]=useState<YoutubeVideo|null>(null);
   const [details,setDetails]=useState<Details|null>(null);
   const [detailError,setDetailError]=useState("");
   const [detailAttempt,setDetailAttempt]=useState(0);
@@ -119,7 +121,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
       {error&&<p role="alert">{error}</p>}
       <div className="yt-actions"><button className="yt-button" disabled={saving} type="submit">Save and enable</button>{origin&&<><button className="yt-button" type="button" disabled={saving} onClick={()=>void save(true)}>Disable YouTube</button><button className="yt-button" type="button" onClick={()=>setSetup(false)}>Cancel</button></>}</div>
     </form>:<>
-      <p className="yt-status yt-playback-note">Select a video to watch in Invidious. Open Details to manage your ARVIO library.</p>
+      <p className="yt-status yt-playback-note">Select a video to watch in ARVIO using proxied DASH. Open Details to manage your library.</p>
       <nav className="yt-actions" aria-label="YouTube library">{(["Search","Latest uploads","Subscriptions","History","Playlists"] as Tab[]).map(item=><button key={item} className="yt-button" aria-pressed={tab===item} onClick={()=>{close();setConfirm(null);setChannel(null);setTab(item);}}>{item}</button>)}</nav>
       {!ready&&<p className="yt-status">Loading personal library…</p>}{syncError&&<p role="alert">{syncError}</p>}
       {tab==="Search"&&<form className="yt-search" onSubmit={e=>{e.preventDefault();if(input.trim()){setQuery(input.trim());setPage(1);provider?.clearMetadataCache();setRefresh(n=>n+1);}}}><label><Search size={20}/><input type="search" value={input} maxLength={200} onChange={e=>setInput(e.target.value)} placeholder="Search YouTube videos" aria-label="Search YouTube videos"/></label><button className="yt-button" disabled={!input.trim()}>Search</button></form>}
@@ -130,7 +132,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
       {confirm&&<div className="yt-config" role="alert"><strong>{confirm==="history"?"Clear all YouTube history?":`Delete ${chosen?.name??"playlist"}?`}</strong><div className="yt-actions"><button className="yt-button" disabled={busy} onClick={()=>{if(confirm==="history")void edit("history",lib=>({...lib,history:[]}));else if(chosen){void edit("playlists",lib=>({...lib,playlists:lib.playlists.filter(p=>p.id!==chosen.id)}));setPlaylistId("later");}setConfirm(null);}}>Confirm</button><button className="yt-button" onClick={()=>setConfirm(null)}>Cancel</button></div></div>}
       {loading&&<p className="yt-status" aria-live="polite">Loading videos…</p>}{error&&<p role="alert">{error} <button className="yt-button" onClick={()=>{provider?.clearMetadataCache();setRefresh(n=>n+1);}}>Retry</button></p>}
       {provider&&<div className="yt-grid">{list.map(video=><article className="yt-card" key={video.id}>
-        <a className="yt-card-play" href={provider.watchUrl(video)} target="_blank" rel="noopener noreferrer" aria-label={`Open ${video.title} in Invidious (new tab)`}><div className="yt-thumbnail"><img src={provider.thumbnail(video)} alt="" loading="lazy" referrerPolicy="no-referrer" decoding="async" onLoad={e=>{e.currentTarget.style.visibility="visible";}} onError={e=>{e.currentTarget.style.visibility="hidden";}}/>{video.live?<span>LIVE</span>:video.durationSeconds!==null&&<span>{Math.floor(video.durationSeconds/60)}:{String(video.durationSeconds%60).padStart(2,"0")}</span>}</div><strong>{video.title}</strong><span className="yt-watch-label"><ExternalLink size={13} aria-hidden="true"/>Watch in Invidious</span></a><div className="yt-author">{video.author}</div>{resumeLabel(video)&&<span className="yt-resume">{resumeLabel(video)}</span>}<div className="yt-actions"><button className="yt-button" onClick={()=>open(video)}>Details</button>{(tab==="History"||tab==="Playlists")&&<button className="yt-button" disabled={!ready||busy} onClick={()=>{if(tab==="History")void edit("history",lib=>({...lib,history:lib.history.filter(v=>v.id!==video.id)}));else if(playlistId==="later")void edit("watchLater",lib=>({...lib,watchLater:lib.watchLater.filter(v=>v.id!==video.id)}));else void edit("playlists",lib=>({...lib,playlists:lib.playlists.map(p=>p.id===playlistId?{...p,videos:p.videos.filter(v=>v.id!==video.id)}:p)}));}}>Remove</button>}</div>
+        <a className="yt-card-play" href={provider.watchUrl(video)} target="_blank" rel="noopener noreferrer" aria-label={`Play ${video.title}`} onClick={e=>{if(!video.live&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){e.preventDefault();setPlaying(video);}}}><div className="yt-thumbnail"><img src={provider.thumbnail(video)} alt="" loading="lazy" referrerPolicy="no-referrer" decoding="async" onLoad={e=>{e.currentTarget.style.visibility="visible";}} onError={e=>{e.currentTarget.style.visibility="hidden";}}/>{video.live?<span>LIVE</span>:video.durationSeconds!==null&&<span>{Math.floor(video.durationSeconds/60)}:{String(video.durationSeconds%60).padStart(2,"0")}</span>}</div><strong>{video.title}</strong><span className="yt-watch-label">{video.live?<><ExternalLink size={13} aria-hidden="true"/>Watch in Invidious</>:"Play in ARVIO"}</span></a><div className="yt-author">{video.author}</div>{resumeLabel(video)&&<span className="yt-resume">{resumeLabel(video)}</span>}<div className="yt-actions"><button className="yt-button" onClick={()=>open(video)}>Details</button>{(tab==="History"||tab==="Playlists")&&<button className="yt-button" disabled={!ready||busy} onClick={()=>{if(tab==="History")void edit("history",lib=>({...lib,history:lib.history.filter(v=>v.id!==video.id)}));else if(playlistId==="later")void edit("watchLater",lib=>({...lib,watchLater:lib.watchLater.filter(v=>v.id!==video.id)}));else void edit("playlists",lib=>({...lib,playlists:lib.playlists.map(p=>p.id===playlistId?{...p,videos:p.videos.filter(v=>v.id!==video.id)}:p)}));}}>Remove</button>}</div>
       </article>)}</div>}
       {!loading&&!error&&!list.length&&!(tab==="Subscriptions"&&!channel)&&<p className="yt-status">{tab==="Search"&&!query?"Search for a video to get started.":"No videos to display."}</p>}
       {tab==="Search"&&query&&<div className="yt-actions"><button className="yt-button" disabled={loading||page<=1} onClick={()=>setPage(n=>n-1)}>Previous</button><span>Page {page}</span><button className="yt-button" disabled={loading||page>=100||!results.length} onClick={()=>setPage(n=>n+1)}>Next</button></div>}
@@ -138,8 +140,8 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
       {selected&&shownVideo&&provider&&<dialog ref={dialogRef} className="yt-dialog" aria-label={shownVideo.title} onCancel={e=>{e.preventDefault();close();}} onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();e.stopPropagation();close();}}}>
         <div className="yt-dialog-content"><header className="yt-heading"><h2>{shownVideo.title}</h2><button className="yt-button" autoFocus onClick={close}>Close</button></header>
           <img className="yt-detail-thumbnail" src={provider.thumbnail(shownVideo)} alt="" decoding="async" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.style.visibility="hidden";}} onLoad={e=>{e.currentTarget.style.visibility="visible";}}/>
-          <div className="yt-actions"><a className="yt-button yt-primary" href={provider.watchUrl(shownVideo)} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Open in Invidious</a><a className="yt-button" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/watch?v=${shownVideo.id}`}><ExternalLink size={16}/>Open on YouTube</a></div>
-          <p className="yt-status">Playback opens in a new tab. Sign in to your Invidious instance if prompted. External playback does not update ARVIO history or resume positions.</p>
+          <div className="yt-actions">{!shownVideo.live&&<button className="yt-button yt-primary" onClick={()=>{close();setPlaying(shownVideo);}}>Play in ARVIO</button>}<a className="yt-button" href={provider.watchUrl(shownVideo)} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Open in Invidious</a><a className="yt-button" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/watch?v=${shownVideo.id}`}><ExternalLink size={16}/>Open on YouTube</a></div>
+          <p className="yt-status">Live streams open in Invidious. Web playback does not yet update ARVIO history or resume positions.</p>
           {resumeLabel(shownVideo)&&<span className="yt-resume">{resumeLabel(shownVideo)}</span>}
           {!details&&!detailError&&<p className="yt-status">Loading video details…</p>}{detailError&&<p role="alert">{detailError} <button className="yt-button" onClick={()=>{provider.clearMetadataCache();setDetailAttempt(n=>n+1);}}>Retry details</button></p>}
           {shownVideo.authorId&&<div className="yt-actions"><button className="yt-button" onClick={()=>browse({id:shownVideo.authorId!,name:shownVideo.author})}>{shownVideo.author||"Browse channel"}</button><button className="yt-button" disabled={!ready||busy} onClick={()=>toggleSubscription({id:shownVideo.authorId!,name:shownVideo.author})}>{isSubscribed(shownVideo)?"Unsubscribe":"Subscribe"}</button></div>}
@@ -147,6 +149,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
           {details?.description&&<p className="yt-description">{details.description}</p>}{syncError&&<p role="alert">{syncError}</p>}
         </div>
       </dialog>}
+      {playing&&provider&&<YoutubeWebPlayer key={playing.id} provider={provider} origin={origin} video={playing} onClose={()=>setPlaying(null)}/>}
     </>}
   </section>;
 }

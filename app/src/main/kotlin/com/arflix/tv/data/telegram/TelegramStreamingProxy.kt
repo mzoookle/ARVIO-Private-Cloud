@@ -9,6 +9,8 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.call
 import io.ktor.server.cio.CIO
+import io.ktor.server.cio.CIOApplicationEngine
+import io.ktor.server.engine.EmbeddedServer
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
@@ -90,7 +92,7 @@ class TelegramStreamingProxy @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var port: Int = 0
-    private var server: io.ktor.server.engine.ApplicationEngine? = null
+    private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
     @Volatile private var lastStreamedFileId: Int? = null
     private val requestStateMutex = Mutex()
     private val requestStates = mutableMapOf<Int, StreamRequestState>()
@@ -156,8 +158,7 @@ class TelegramStreamingProxy @Inject constructor(
                     }
                 }
             }
-        }
-        server!!.start(wait = false)
+        }.start(wait = false)
         Log.d(TAG, "Streaming proxy started on port $port")
     }
 

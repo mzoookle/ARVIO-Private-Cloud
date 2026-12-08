@@ -13,6 +13,8 @@ import {
 import type { Category, MediaItem } from '@/lib/types';
 import { MediaCard } from '@/components/media/MediaCard';
 import { MediaRail } from '@/components/media/MediaRail';
+import { GlobalYoutubeResults } from './GlobalYoutubeResults';
+import { canUseGlobalYoutubeSearch } from '@/lib/youtube/globalSearch';
 import '@/app/search.css';
 
 type Picker = 'genre' | 'rating' | 'decade' | 'language' | 'sort';
@@ -71,7 +73,7 @@ function loadDiscoverRows(language: string) {
 
 export function SearchScreen() {
   const translateUi = useTranslation();
-  const { query, setQuery, openDetails, settings, activeProfile } = useAppPick("query", "setQuery", "openDetails", "settings", "activeProfile");
+  const { query, setQuery, openDetails, settings, activeProfile, auth, setSection } = useAppPick("query", "setQuery", "openDetails", "settings", "activeProfile", "auth", "setSection");
   const kids = useKidsFilter();
   const phone = usePhone();
   const posterMode = settings.cardLayoutMode === 'poster' || phone;
@@ -88,8 +90,15 @@ export function SearchScreen() {
   const input = useRef<HTMLInputElement>(null);
   const firstChip = useRef<HTMLButtonElement>(null);
   const searching = Boolean(query.trim());
+  const youtubeAvailable = canUseGlobalYoutubeSearch(activeProfile);
+  const youtubeScope = JSON.stringify([auth?.userId ?? null, activeProfile?.id ?? null]);
+  const [youtubeSelection, setYoutubeSelection] = useState<string | null>(null);
+  const youtubeMode = youtubeAvailable && youtubeSelection === youtubeScope;
   const filtered = hasDiscoverFilters(filters) || filters.type !== 'all';
-  const showRows = !searching && !filtered;
+  const showRows = !youtubeMode && !searching && !filtered;
+  useEffect(() => {
+    if (!youtubeAvailable || (youtubeSelection !== null && youtubeSelection !== youtubeScope)) setYoutubeSelection(null);
+  }, [youtubeAvailable, youtubeScope, youtubeSelection]);
 
   // Recent searches (Android RecentSearchRepository): per profile, newest first.
   const recentKey = recentSearchesKey(activeProfile?.id ?? '');
@@ -147,7 +156,7 @@ export function SearchScreen() {
   useEffect(() => {
     const id = ++generation.current;
     setPage(1); setResults(EMPTY_RESULTS); setError(false); setPerson(null);
-    if (showRows) { setLoading(false); return undefined; }
+    if (youtubeMode || showRows) { setLoading(false); return undefined; }
     setLoading(true);
     const timer = setTimeout(() => {
       void fetchPage(1).then((result) => { if (generation.current === id) setResults(result); })
@@ -157,7 +166,7 @@ export function SearchScreen() {
     return () => { clearTimeout(timer); generation.current++; };
     // The signature covers every request parameter.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature, retry, showRows]);
+  }, [signature, retry, showRows, youtubeMode]);
 
   const loadMore = async () => {
     const id = generation.current;
@@ -190,7 +199,7 @@ export function SearchScreen() {
     if (patch.type && patch.type !== current.type) next.genre = remapGenreForType(current.genre, patch.type);
     return next;
   });
-  const reset = () => { setFilters(EMPTY_FILTERS); setQuery(''); input.current?.focus(); };
+  const reset = () => { setYoutubeSelection(null); setFilters(EMPTY_FILTERS); setQuery(''); input.current?.focus(); };
 
   const visible = { movies: kids.filter(results.movies), shows: kids.filter(results.shows), items: kids.filter(results.items) };
   const decades = useMemo(() => decadeOptions(new Date().getFullYear()), []);
@@ -225,7 +234,7 @@ export function SearchScreen() {
         <input ref={input} type="search" value={query} enterKeyHint="search"
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && results.items.length) remember(query);
+            if (event.key === 'Enter' && !youtubeMode && results.items.length) remember(query);
             if (event.key === 'Escape') {
               // Keep the user in the field: clear it first; an empty field
               // hands focus to the filters (remotes still need a way out).
@@ -234,7 +243,8 @@ export function SearchScreen() {
               else firstChip.current?.focus();
             }
           }}
-          placeholder={translateUi('Search titles and people')} aria-label={translateUi('Search movies, series and people')} />
+          placeholder={youtubeMode ? translateUi('Search YouTube videos') : translateUi('Search titles and people')}
+          aria-label={youtubeMode ? translateUi('Search YouTube videos') : translateUi('Search movies, series and people')} />
         {query && <button type="button" className="search-clear" aria-label={translateUi('Clear search')} onClick={() => { setQuery(''); input.current?.focus(); }}><X size={20} /></button>}
       </div>
     </section>
@@ -242,22 +252,25 @@ export function SearchScreen() {
     <div className="search-chips" role="toolbar" aria-label={translateUi('Filters')}>
       <div className="search-type" role="radiogroup" aria-label={translateUi('Type')}>
         {(['all', 'movie', 'tv'] as SearchType[]).map((type, index) => <button key={type} ref={index === 0 ? firstChip : undefined} type="button" role="radio"
-          aria-checked={filters.type === type} className={filters.type === type ? 'is-active' : ''} onClick={() => update({ type })}>
+          aria-checked={!youtubeMode && filters.type === type} className={!youtubeMode && filters.type === type ? 'is-active' : ''}
+          onClick={() => { setYoutubeSelection(null); setPicker(null); update({ type }); }}>
           {type === 'all' ? translateUi('All') : type === 'movie' ? translateUi('Movies') : translateUi('Series')}
         </button>)}
+        {youtubeAvailable && <button type="button" role="radio" aria-label="YouTube" aria-checked={youtubeMode}
+          className={youtubeMode ? 'is-active' : ''} onClick={() => { setPicker(null); setYoutubeSelection(youtubeScope); }}>YT</button>}
       </div>
       {/* TMDB search takes no genre/rating filters: they shape Discover only. */}
-      {!searching && <>
+      {!youtubeMode && !searching && <>
         {chip('genre', translateUi('Genre'), genreName && translateUi(genreName))}
         {chip('rating', translateUi('Rating'), filters.rating && `${filters.rating}+`)}
         {chip('decade', translateUi('Year'), decadeLabel)}
         {chip('language', translateUi('Language'), languageName && translateUi(languageName))}
         {chip('sort', translateUi('Sort'), filters.sort !== 'popularity.desc' ? sortLabel(filters.sort) : undefined)}
       </>}
-      {(searching || filtered) && <button type="button" className="search-chip search-reset" onClick={reset}>{translateUi('Reset filters')}</button>}
+      {(youtubeMode || searching || filtered) && <button type="button" className="search-chip search-reset" onClick={reset}>{translateUi('Reset filters')}</button>}
     </div>
 
-    {picker && <PickerPanel title={pickerTitle(picker)}
+    {!youtubeMode && picker && <PickerPanel title={pickerTitle(picker)}
       onClose={() => { setPicker(null); document.getElementById(`search-chip-${picker}`)?.focus(); }}
       options={picker === 'genre' ? [{ value: '', label: translateUi('All genres') }, ...genreList.map((genre) => ({ value: String(genre.id), label: translateUi(genre.label) }))]
         : picker === 'rating' ? [{ value: '', label: translateUi('Any rating') }, ...RATING_FLOORS.map((value) => ({ value: String(value), label: `${value}+` }))]
@@ -276,7 +289,8 @@ export function SearchScreen() {
       </div>
     </section>}
 
-    {showRows ? <div className="search-discover-rows">
+    {youtubeMode ? <GlobalYoutubeResults key={youtubeScope} accountId={auth?.userId} query={query}
+      onRemember={remember} onConfigure={() => setSection('youtube')} /> : showRows ? <div className="search-discover-rows">
       {discoverRows === null ? skeleton : discoverRows.map((row) => <MediaRail key={row.id} category={{ ...row, title: rowTitle(row.id, row.title) }} onOpen={open} />)}
     </div> : <>
       <div className="search-results-head">

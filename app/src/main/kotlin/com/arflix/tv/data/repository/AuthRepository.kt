@@ -58,7 +58,6 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.datetime.Clock
 import kotlinx.datetime.Instant
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -1263,7 +1262,7 @@ class AuthRepository @Inject constructor(
     }
 
     private fun isSessionExpired(session: UserSession, bufferSeconds: Long = 60): Boolean {
-        val now = Clock.System.now().epochSeconds
+        val now = kotlin.time.Clock.System.now().epochSeconds
         return session.expiresAt.epochSeconds <= now + bufferSeconds
     }
 
@@ -1294,7 +1293,7 @@ class AuthRepository @Inject constructor(
             if (exp <= 0L) {
                 return true
             }
-            val now = Clock.System.now().epochSeconds
+            val now = kotlin.time.Clock.System.now().epochSeconds
             exp <= now + bufferSeconds
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
@@ -1993,7 +1992,7 @@ class AuthRepository @Inject constructor(
     private suspend fun saveAccountSyncPayloadToAccountSyncState(userId: String, payload: String): Result<Unit> {
         return try {
             ensureValidSession()
-            val updatedAt = Clock.System.now().toString()
+            val updatedAt = kotlin.time.Clock.System.now().toString()
             val existing = supabase.postgrest
                 .from("account_sync_state")
                 .select {
@@ -2086,7 +2085,7 @@ class AuthRepository @Inject constructor(
             val updatedSettings = buildJsonObject {
                 existingSettings?.forEach { (key, value) -> put(key, value) }
                 put(ACCOUNT_SYNC_PAYLOAD_KEY, JsonPrimitive(payload))
-                put(ACCOUNT_SYNC_UPDATED_AT_KEY, JsonPrimitive(Clock.System.now().toString()))
+                put(ACCOUNT_SYNC_UPDATED_AT_KEY, JsonPrimitive(kotlin.time.Clock.System.now().toString()))
             }
 
             if (existingSettings != null) {
@@ -2232,7 +2231,7 @@ class AuthRepository @Inject constructor(
         }
         return JSONObject().apply {
             put(PROFILE_SYNC_PAYLOAD_KEY, payload)
-            put(PROFILE_SYNC_UPDATED_AT_KEY, Clock.System.now().toString())
+            put(PROFILE_SYNC_UPDATED_AT_KEY, kotlin.time.Clock.System.now().toString())
             if (legacyAddons.isNotBlank()) put(PROFILE_SYNC_LEGACY_ADDONS_KEY, legacyAddons)
         }.toString()
     }

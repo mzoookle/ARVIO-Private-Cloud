@@ -41,7 +41,7 @@ internal fun youtubeDeviceCapabilities(context: Context): YoutubeDecodeCapabilit
             }
             val format = formatBuilder.build()
             MediaCodecUtil.getDecoderInfos(candidate.mime, false, false).any { decoder ->
-                decoder.hardwareAccelerated && decoder.isFormatSupported(format)
+                decoder.hardwareAccelerated && decoder.isFormatSupported(context,format)
             }
         }.getOrDefault(false)
     }, supportsOpus = opus)
