@@ -16,10 +16,10 @@ export function readYoutubePlaybackDefaults(): YoutubePlaybackDefaults {
     return {startFullscreen:localStorage.getItem(fullscreenKey)==="true",quality:parseDefaultQuality(localStorage.getItem(qualityKey)),showComments:localStorage.getItem(commentsKey)!=="false"};
   } catch { return defaults; }
 }
-export function saveYoutubePlaybackDefaults(value: YoutubePlaybackDefaults) {
+export function saveYoutubePlaybackDefaults(value: YoutubePlaybackDefaults, allowComments = true) {
   localStorage.setItem(fullscreenKey,String(value.startFullscreen));
   localStorage.setItem(qualityKey,String(parseDefaultQuality(value.quality) ?? "auto"));
-  localStorage.setItem(commentsKey,String(value.showComments));
+  if (allowComments) localStorage.setItem(commentsKey,String(value.showComments));
 }
 /** Use the preferred height or the highest supported lower height. Otherwise leave ABR on. */
 export function preferredYoutubeQuality(height: number | null, qualities: readonly YoutubeQuality[]): YoutubeQuality | undefined {

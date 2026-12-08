@@ -113,10 +113,10 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
       <p className="yt-status yt-playback-note">Select a video to watch in ARVIO using proxied DASH or live HLS. Open Details to manage your library.</p>
       {checkpointError&&<p role="alert">A YouTube playback checkpoint could not be saved. Check Cloud connectivity before switching devices.</p>}
       <nav className="yt-actions" aria-label="YouTube library">{(["Search","Latest uploads","Subscriptions","History","Playlists"] as Tab[]).map(item=><button key={item} className="yt-button" aria-pressed={tab===item} onClick={()=>{close();setConfirm(null);setChannel(null);setSettingsPanel(null);setTab(item);}}>{item}</button>)}
-        {!kids&&<><button type="button" className="yt-button" aria-expanded={settingsPanel==="playback"} onClick={()=>{close();setSettingsPanel(v=>v==="playback"?null:"playback");}}><Settings size={18}/>Playback settings</button>
-        <button type="button" className="yt-button" aria-expanded={settingsPanel==="categories"} onClick={()=>{close();setSettingsPanel(v=>v==="categories"?null:"categories");}}>SponsorBlock categories</button></>}
+        <button type="button" className="yt-button" aria-expanded={settingsPanel==="playback"} onClick={()=>{close();setSettingsPanel(v=>v==="playback"?null:"playback");}}><Settings size={18}/>Playback settings</button>
+        {!kids&&<button type="button" className="yt-button" aria-expanded={settingsPanel==="categories"} onClick={()=>{close();setSettingsPanel(v=>v==="categories"?null:"categories");}}>SponsorBlock categories</button>}
       </nav>
-      {!kids&&settingsPanel==="playback"&&<YoutubePlaybackDefaults onClose={()=>setSettingsPanel(null)}/>}
+      {settingsPanel==="playback"&&<YoutubePlaybackDefaults allowComments={!kids} onClose={()=>setSettingsPanel(null)}/>}
       {!kids&&settingsPanel==="categories"&&<YoutubeSponsorSettings accountId={accountId} profileId={profileId} onClose={()=>setSettingsPanel(null)}/>}
       {!ready&&<p className="yt-status">Loading personal library…</p>}{syncError&&<p role="alert">{syncError}</p>}
       {tab==="Search"&&<form className="yt-search" onSubmit={e=>{e.preventDefault();if(input.trim()){setQuery(input.trim());setPage(1);provider?.clearMetadataCache();setRefresh(n=>n+1);}}}><label><Search size={20}/><input type="search" value={input} maxLength={200} onChange={e=>setInput(e.target.value)} placeholder="Search YouTube videos" aria-label="Search YouTube videos"/></label><button className="yt-button" disabled={!input.trim()}>Search</button></form>}

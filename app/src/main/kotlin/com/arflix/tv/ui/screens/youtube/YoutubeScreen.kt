@@ -232,17 +232,21 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                     YoutubeField(query, { query = it.take(200) }, stringResource(R.string.youtube_search), accent,
                         Modifier.focusRequester(firstFocus), ImeAction.Search, touch,
                         voiceSearch = voiceSearch, submit = submitTyped)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        YoutubeButton(stringResource(R.string.invidious_search_button), accent, enabled = query.isNotBlank()) { submitTyped() }
-                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        YoutubeButton(stringResource(R.string.invidious_section_search), accent) { section = YoutubeSection.SEARCH }
+                        YoutubeButton(stringResource(R.string.invidious_section_search), accent) {
+                            // One Search button for navigation and remote-friendly submission.
+                            if (query.isNotBlank() && (section == YoutubeSection.SEARCH || query.trim() != submitted)) {
+                                submitTyped()
+                            } else {
+                                section = YoutubeSection.SEARCH
+                            }
+                        }
                         YoutubeButton(stringResource(R.string.invidious_subscription_feed), accent, enabled = library != null) { section = YoutubeSection.FEED }
                         YoutubeButton(stringResource(R.string.invidious_subscriptions), accent, enabled = library != null) { section = YoutubeSection.SUBSCRIPTIONS }
                         YoutubeButton(stringResource(R.string.invidious_history), accent, enabled = library != null) { section = YoutubeSection.HISTORY }
                         YoutubeButton(stringResource(R.string.invidious_playlists), accent, enabled = library != null) { section = YoutubeSection.PLAYLISTS }
+                        YoutubeButton(stringResource(R.string.invidious_playback_defaults), accent) { playbackSettingsOpen = true }
                         if (!currentProfile.isKidsProfile) {
-                            YoutubeButton(stringResource(R.string.invidious_playback_defaults), accent) { playbackSettingsOpen = true }
                             YoutubeButton(stringResource(R.string.invidious_sponsorblock_categories), accent,
                                 enabled = sponsorOrigin.isNotBlank() && library != null) { sponsorCategoriesOpen = true }
                         }
@@ -397,8 +401,9 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         title = { Text(stringResource(R.string.invidious_delete_playlist)) },
         confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.deletePlaylist(id) }; confirmDelete = null } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmDelete = null } }) }
-    if (playbackSettingsOpen && !currentProfile.isKidsProfile) {
-        YoutubePlaybackDefaultsDialog(touch, accent, onDismiss = { playbackSettingsOpen = false })
+    if (playbackSettingsOpen) {
+        YoutubePlaybackDefaultsDialog(touch, accent, allowComments = !currentProfile.isKidsProfile,
+            onDismiss = { playbackSettingsOpen = false })
     }
     if (sponsorCategoriesOpen && !currentProfile.isKidsProfile && library != null) {
         YoutubeSponsorCategoriesDialog(library?.sponsorCategories ?: defaultYoutubeSponsorCategories, touch, accent,

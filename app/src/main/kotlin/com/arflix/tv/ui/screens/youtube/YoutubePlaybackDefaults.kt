@@ -29,7 +29,7 @@ internal fun chooseYoutubeDefaultQuality(preferred: Int?, available: Iterable<In
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, onDismiss: () -> Unit) {
+internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, allowComments: Boolean = true, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val prefs = remember(context) { youtubePlaybackPreferences(context) }
     var fullscreen by remember { mutableStateOf(prefs.getBoolean("start_fullscreen", false)) }
@@ -44,7 +44,9 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, onDism
                 Box(Modifier.focusRequester(firstFocus)) {
                     YoutubeButton(stringResource(if (fullscreen) R.string.invidious_fullscreen_auto_on else R.string.invidious_fullscreen_auto_off), accent) { fullscreen = !fullscreen }
                 }
-                YoutubeButton(stringResource(if (comments) R.string.invidious_comments_default_on else R.string.invidious_comments_default_off), accent) { comments = !comments }
+                if (allowComments) {
+                    YoutubeButton(stringResource(if (comments) R.string.invidious_comments_default_on else R.string.invidious_comments_default_off), accent) { comments = !comments }
+                }
                 Text(stringResource(R.string.invidious_default_quality))
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     (listOf<Int?>(null) + defaultHeights).forEach { height ->
@@ -55,8 +57,11 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, onDism
             }
         },
         confirmButton = { YoutubeButton(stringResource(R.string.youtube_save), accent) {
-            prefs.edit().putBoolean("start_fullscreen", fullscreen).putBoolean("show_comments", comments)
-                .putInt("default_quality_height", quality ?: 0).apply()
+            val editor = prefs.edit().putBoolean("start_fullscreen", fullscreen)
+                .putInt("default_quality_height", quality ?: 0)
+            // Restricted profiles must not change the shared comments preference.
+            if (allowComments) editor.putBoolean("show_comments", comments)
+            editor.apply()
             onDismiss()
         } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent, onClick = onDismiss) })
