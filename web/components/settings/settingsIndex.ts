@@ -4,7 +4,7 @@ import type { SettingScope } from "./ui";
 
 export type SettingsSectionId =
   | "account" | "premium" | "profiles" | "services" | "playback" | "language" | "subtitles" | "ai"
-  | "addons" | "catalogs" | "tv" | "homeserver" | "telegram" | "metadata" | "appearance" | "android" | "browser" | "credits";
+  | "addons" | "catalogs" | "tv" | "homeserver" | "telegram" | "youtube" | "metadata" | "appearance" | "android" | "browser" | "credits";
 
 export interface SettingsIndexEntry {
   section: SettingsSectionId;
@@ -15,6 +15,8 @@ export interface SettingsIndexEntry {
 }
 
 export const SETTINGS_INDEX: SettingsIndexEntry[] = [
+  { section: "youtube", label: "Invidious instance URL", keywords: "youtube server proxy", scope: "all" },
+  { section: "youtube", label: "SponsorBlock instance URL", keywords: "youtube sponsor segments", scope: "all" },
   { section: "account", label: "ARVIO account", keywords: "sign in sign out log out email cloud sync now" },
   { section: "account", label: "Sync with your Android and TV app", keywords: "sync now cloud refresh tv phone" },
   { section: "premium", label: "ARVIO Web Premium", keywords: "membership subscription pass 12-month yearly ko-fi invite friends referral" },

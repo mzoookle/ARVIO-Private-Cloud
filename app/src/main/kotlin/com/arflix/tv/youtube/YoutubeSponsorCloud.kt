@@ -121,5 +121,5 @@ internal fun youtubeSponsorOrigin(context: Context) = flow {
         EntryPointAccessors.fromApplication(app, RepositoryAccessEntryPoint::class.java)
             .cloudSyncInvalidationBus().markUserDirty(CloudSyncScope.ACCOUNT, reason = "youtube sponsorblock migration")
     }
-    emitAll(app.settingsDataStore.data.map { YoutubeSponsorCloud.validated(it[SponsorConfigKey]).orEmpty() }.distinctUntilChanged())
+    emitAll(app.settingsDataStore.data.map { effectiveSponsorOrigin(it[SponsorConfigKey]) }.distinctUntilChanged())
 }

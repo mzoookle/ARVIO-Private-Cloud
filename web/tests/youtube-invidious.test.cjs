@@ -81,6 +81,6 @@ test('local opt-in defaults off and stores no credential or account info', () =>
   assert.throws(()=>config.saveYoutubeOrigin('https://user:secret@host'),/Invalid/);
   config.saveYoutubeOrigin('');
   assert.equal(config.useYoutubeOrigin(),'');
-  assert.equal(values.size,0);
+  assert.deepEqual([...values.values()],['']); // Explicit disable is distinct from missing.
   assert.equal(calls,2);
 });

@@ -173,6 +173,29 @@ export class InvidiousYoutubeProvider implements YoutubeProvider {
     }
     return proxiedDashUrl(this.base, id, root.dashUrl);
   }
+  /** Fresh live metadata; only an explicitly proxied, same-origin HLS manifest is accepted. */
+  async liveManifest(video: YoutubeVideo, signal?: AbortSignal): Promise<string> {
+    const id = checkedId(video.id);
+    const root = await this.json(new URL(`${this.base}/api/v1/videos/${id}?local=true`), signal) as Record<string,unknown>;
+    if (!root || root.videoId !== id || root.error || root.liveNow !== true || typeof root.hlsUrl !== "string") {
+      throw new Error("No live HLS manifest available");
+    }
+    const url = new URL(root.hlsUrl, this.base);
+    if (!isProxiedDashRequest(this.base, url.toString())) throw new Error("Unapproved HLS origin");
+    return url.toString();
+  }
+  /** Read-only comments; uses the same bounded, cancellable JSON transport as metadata. */
+  async comments(video: YoutubeVideo, newest = false, continuation?: string, signal?: AbortSignal): Promise<unknown> {
+    const url = new URL(`${this.base}/api/v1/comments/${checkedId(video.id)}`);
+    url.searchParams.set("source", "youtube");
+    url.searchParams.set("format", "json");
+    url.searchParams.set("sort_by", newest ? "new" : "top");
+    if (continuation) {
+      if (continuation.length > 8192) throw new Error("Invalid comments continuation");
+      url.searchParams.set("continuation", continuation);
+    }
+    return this.json(url, signal);
+  }
   async channelVideos(id: string, continuation?: string, signal?: AbortSignal) {
     if (!/^UC[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("Invalid channel ID");
     const url = new URL(`${this.base}/api/v1/channels/${id}/videos`);

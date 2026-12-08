@@ -2,12 +2,18 @@
 import { useSyncExternalStore } from "react";
 import { normalizeYoutubeOrigin } from "./provider";
 
-// Device-local opt-in. No credentials, no remote fallback and no account data.
+// Missing preference inherits the public build-time origin. Empty explicitly disables.
+export function defaultYoutubeOrigin(): string {
+  return normalizeYoutubeOrigin(process.env.NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL) ?? "";
+}
 const key = "arvio.web.youtube.invidious-origin.v1";
 const changed = "arvio:youtube-origin-changed";
 function read() {
   if (typeof window === "undefined") return "";
-  try { return normalizeYoutubeOrigin(window.localStorage.getItem(key)) ?? ""; } catch { return ""; }
+  try {
+    const saved=window.localStorage.getItem(key);
+    return saved===null?defaultYoutubeOrigin():normalizeYoutubeOrigin(saved)??"";
+  } catch { return ""; }
 }
 function subscribe(notify: () => void) {
   const storage = (e: StorageEvent) => { if (e.key === key || e.key === null) notify(); };
@@ -19,7 +25,6 @@ export function useYoutubeOrigin() { return useSyncExternalStore(subscribe, read
 export function saveYoutubeOrigin(value: string) {
   const origin = value.trim() ? normalizeYoutubeOrigin(value) : "";
   if (origin === null) throw new Error("Invalid Invidious origin");
-  if (origin) window.localStorage.setItem(key, origin);
-  else window.localStorage.removeItem(key);
+  window.localStorage.setItem(key, origin); // Preserve an explicit disable even when a default exists.
   window.dispatchEvent(new Event(changed));
 }

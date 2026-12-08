@@ -32,7 +32,7 @@ test('global selector isolates the Invidious search from TMDB and uses profile-s
   assert.ok(screen.includes('!youtubeMode && !searching'));
   assert.ok(screen.includes('youtubeMode ? <GlobalYoutubeResults key={youtubeScope}'));
 });
-test('global results reuse synced configuration, cancel obsolete requests, and open external playback only', () => {
+test('global results reuse synced configuration, cancel obsolete requests, and launch the shared player with external fallback', () => {
   const screen = fs.readFileSync(path.join(__dirname, '../components/search/GlobalYoutubeResults.tsx'), 'utf8');
   assert.ok(screen.includes('useSyncedYoutubeOrigin(accountId)'));
   assert.ok(screen.includes('provider.search(query, page, controller.signal)'));
@@ -41,5 +41,8 @@ test('global results reuse synced configuration, cancel obsolete requests, and o
   assert.ok(screen.includes('target="_blank" rel="noopener noreferrer"'));
   assert.ok(!screen.includes('<video '));
   assert.ok(!screen.includes('openDetails('));
-  assert.ok(!screen.includes('useYoutubeLibrary('));
+  assert.ok(screen.includes('useYoutubeLibrary(accountId,profileId)'));
+  assert.ok(screen.includes('<YoutubeWebPlayer'));
+  assert.ok(screen.includes('saveYoutubeCheckpoint'));
+  assert.ok(screen.includes('canUseGlobalYoutubeSearch(activeProfile)'));
 });

@@ -83,6 +83,9 @@ extensions.configure<ApplicationExtension> {
         // Use the same resolution for generated values and release validation.
         buildConfigField("String", "TELEGRAM_API_ID", "\"${escapeBuildConfigString(localSecretValue("TELEGRAM_API_ID"))}\"")
         buildConfigField("String", "TELEGRAM_API_HASH", "\"${escapeBuildConfigString(localSecretValue("TELEGRAM_API_HASH"))}\"")
+        // Optional public origins, not credentials. Explicit saved settings take precedence.
+        buildConfigField("String", "YOUTUBE_DEFAULT_INVIDIOUS_URL", "\"${escapeBuildConfigString(localSecretValue("YOUTUBE_DEFAULT_INVIDIOUS_URL"))}\"")
+        buildConfigField("String", "YOUTUBE_DEFAULT_SPONSORBLOCK_URL", "\"${escapeBuildConfigString(localSecretValue("YOUTUBE_DEFAULT_SPONSORBLOCK_URL"))}\"")
         // Public endpoint override for isolated preview testing; never a provider API key.
         buildConfigField("String", "SPORTS_METADATA_URL", "\"${escapeBuildConfigString(localSecretValue("SPORTS_METADATA_URL"))}\"")
         // Emergency Supabase cost guard. Keep high-volume public metadata and
@@ -600,6 +603,8 @@ secrets {
     ignoreList.add("SENTRY_DSN")
     ignoreList.add("TELEGRAM_API_ID")
     ignoreList.add("TELEGRAM_API_HASH")
+    ignoreList.add("YOUTUBE_DEFAULT_INVIDIOUS_URL")
+    ignoreList.add("YOUTUBE_DEFAULT_SPONSORBLOCK_URL")
 }
 
 fun localSecretValue(name: String): String {

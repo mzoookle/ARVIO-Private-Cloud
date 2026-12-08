@@ -1,0 +1,28 @@
+import type { YoutubeQuality } from "./quality";
+
+export const youtubeDefaultHeights = [2160,1440,1080,720,480,360,240,144] as const;
+export type YoutubePlaybackDefaults = { startFullscreen: boolean; quality: number | null; showComments: boolean };
+const fullscreenKey = "arvio.web.youtube.start-fullscreen.v1";
+const qualityKey = "arvio.web.youtube.default-quality.v1";
+const commentsKey = "arvio.web.youtube.show-comments.v1";
+export function parseDefaultQuality(raw: unknown): number | null {
+  const height = typeof raw === "number" ? raw : typeof raw === "string" && /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return youtubeDefaultHeights.some(q => q === height) ? height : null;
+}
+export function readYoutubePlaybackDefaults(): YoutubePlaybackDefaults {
+  const defaults: YoutubePlaybackDefaults = {startFullscreen:false,quality:null,showComments:true};
+  if (typeof window === "undefined") return defaults;
+  try {
+    return {startFullscreen:localStorage.getItem(fullscreenKey)==="true",quality:parseDefaultQuality(localStorage.getItem(qualityKey)),showComments:localStorage.getItem(commentsKey)!=="false"};
+  } catch { return defaults; }
+}
+export function saveYoutubePlaybackDefaults(value: YoutubePlaybackDefaults) {
+  localStorage.setItem(fullscreenKey,String(value.startFullscreen));
+  localStorage.setItem(qualityKey,String(parseDefaultQuality(value.quality) ?? "auto"));
+  localStorage.setItem(commentsKey,String(value.showComments));
+}
+/** Use the preferred height or the highest supported lower height. Otherwise leave ABR on. */
+export function preferredYoutubeQuality(height: number | null, qualities: readonly YoutubeQuality[]): YoutubeQuality | undefined {
+  if (height === null) return undefined;
+  return [...qualities].filter(q => q.height > 0 && q.height <= height).sort((a,b)=>b.height-a.height || b.bitrate-a.bitrate)[0];
+}

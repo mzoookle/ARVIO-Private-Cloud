@@ -49,7 +49,7 @@ test('provider caches only successful parsed metadata and bypasses cached contin
   client.clearMetadataCache();await client.search('query');assert.equal(calls,6);
   assert.equal(client.watchUrl(v),origin+'/watch?v='+v.id);
 });
-test('Web screen offers native DASH with an external fallback and no history writes yet',()=>{
+test('Web screen offers native DASH with an external fallback and checkpoint wiring',()=>{
   const fs=require('node:fs'),path=require('node:path');
   const screen=fs.readFileSync(path.join(__dirname,'../components/youtube/YoutubeScreen.tsx'),'utf8');
   const player=fs.readFileSync(path.join(__dirname,'../components/youtube/YoutubeWebPlayer.tsx'),'utf8');
@@ -57,5 +57,5 @@ test('Web screen offers native DASH with an external fallback and no history wri
   assert.ok(screen.includes('href={provider.watchUrl(video)} target="_blank"'));
   assert.ok(screen.indexOf('Open in Invidious</a>')<screen.indexOf('Open on YouTube</a>'));
   assert.ok(player.includes('<video '));assert.ok(player.includes('Open in Invidious'));
-  assert.ok(!screen.includes('history:watched('));assert.ok(!player.includes('useYoutubeLibrary'));
+  assert.ok(screen.includes('saveYoutubeCheckpoint'));assert.ok(player.includes('YoutubeCheckpointQueue'));
 });

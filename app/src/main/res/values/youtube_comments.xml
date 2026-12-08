@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invidious_comments_title">Comments</string>
+    <string name="invidious_comments_count">Comments (%1$d)</string>
+    <string name="invidious_comments_show">Show comments</string>
+    <string name="invidious_comments_hide">Hide comments</string>
+    <string name="invidious_comments_return">Back to video</string>
+    <string name="invidious_comments_top">Top</string>
+    <string name="invidious_comments_new">Newest</string>
+    <string name="invidious_comments_pinned">Pinned</string>
+    <string name="invidious_comments_unknown_author">Unknown author</string>
+    <string name="invidious_comments_likes">%1$d likes</string>
+    <string name="invidious_comments_replies">%1$d replies</string>
+    <string name="invidious_comments_loading">Loading comments…</string>
+    <string name="invidious_comments_failed">Comments unavailable. Try another sort order or retry.</string>
+    <string name="invidious_comments_empty">No comments available.</string>
+    <string name="invidious_comments_more">Load more comments</string>
+</resources>

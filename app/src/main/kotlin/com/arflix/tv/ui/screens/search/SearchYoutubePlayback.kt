@@ -42,6 +42,7 @@ internal fun SearchYoutubePlayback(
     video: YoutubeVideo,
     profileId: String,
     touch: Boolean,
+    allowComments: Boolean,
     onClose: () -> Unit,
 ) = key(provider, video.id, profileId) {
     val context = LocalContext.current
@@ -88,6 +89,7 @@ internal fun SearchYoutubePlayback(
             onExternalApp = { openExternal(youtubeExternalUrl(video), true) },
             initialPositionMs = initialPosition,
             sponsorOrigin = sponsorOrigin,
+            allowComments = allowComments,
             sponsorCategories = loaded.sponsorCategories ?: defaultYoutubeSponsorCategories,
             onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
         )

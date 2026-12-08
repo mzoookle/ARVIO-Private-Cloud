@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="invidious_playback_defaults">Playback settings</string>
+    <string name="invidious_playback_defaults_hint">Defaults for this device. Individual playback controls can still be changed while watching.</string>
+    <string name="invidious_default_quality">Default quality</string>
+    <string name="invidious_comments_default_on">Show comments by default: On</string>
+    <string name="invidious_comments_default_off">Show comments by default: Off</string>
+</resources>

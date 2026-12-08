@@ -2,8 +2,9 @@
 import { useEffect, useRef, useState } from "react";
 import { mutateCloudPayload, pullRawPayload } from "../cloud";
 import { authClient } from "../store/clients";
-import { useYoutubeOrigin, saveYoutubeOrigin } from "./config";
-import { normalizeYoutubeOrigin } from "./provider";
+import { useYoutubeOrigin, saveYoutubeOrigin, defaultYoutubeOrigin } from "./config";
+import { normalizeYoutubeOrigin, type YoutubeVideo } from "./provider";
+import { applyYoutubeCheckpoint, type YoutubeCheckpoint } from "./playbackHistory";
 import { emptyLibrary, readLibrary, writeField, stamp, record, type LibraryField, type YoutubeLibrary } from "./library";
 
 const change = "arvio:youtube-cloud-changed";
@@ -11,6 +12,34 @@ function checkAccount(accountId: string) {
   if (authClient.session?.userId !== accountId) throw new Error("Account changed. Sign in again.");
 }
 function announce() { window.dispatchEvent(new Event(change)); }
+/** Fresh, serialized account mutation; checkpoint writes never depend on a mounted React hook. */
+export async function saveYoutubeCheckpoint(accountId: string | undefined, profileId: string, video: YoutubeVideo,
+    checkpoint: YoutubeCheckpoint, first: boolean): Promise<boolean> {
+  try {
+    if (accountId) {
+      checkAccount(accountId);
+      await mutateCloudPayload(authClient, root => {
+        checkAccount(accountId);
+        const before = readLibrary(root, profileId);
+        const after = applyYoutubeCheckpoint(before, video, checkpoint, first);
+        if (after !== before) writeField(root, profileId, "history", after);
+      });
+      checkAccount(accountId);
+    } else {
+      const key = `arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
+      const raw = window.localStorage.getItem(key);
+      const root = raw ? record(JSON.parse(raw)) : {};
+      const before = readLibrary(root, profileId);
+      const after = applyYoutubeCheckpoint(before, video, checkpoint, first);
+      if (after !== before) {
+        writeField(root, profileId, "history", after);
+        window.localStorage.setItem(key, JSON.stringify(root));
+      }
+    }
+    announce();
+    return true;
+  } catch { return false; }
+}
 export function useSyncedYoutubeOrigin(accountId: string | undefined) {
   const local = useYoutubeOrigin();
   const [cloud,setCloud] = useState<{account:string;origin:string;error?:string}|null>(null);
@@ -28,7 +57,7 @@ export function useSyncedYoutubeOrigin(accountId: string | undefined) {
         const raw=root.youtubeInstanceUrl;
         const origin=raw === "" ? "" : normalizeYoutubeOrigin(raw);
         if (raw != null && origin === null) throw new Error("Invalid synced Invidious origin");
-        if (!cancelled) setCloud({account:accountId!,origin:origin??""});
+        if (!cancelled) setCloud({account:accountId!,origin:raw==null?defaultYoutubeOrigin():origin??""});
       } catch { if (!cancelled) setCloud(previous=>({account:accountId!,origin: previous && previous.account === accountId ? previous.origin : "",error:"Could not read the synced instance. Retry when Cloud is available."})); }
       finally { running=false; if(queued && !cancelled){queued=false;void refresh();} }
     }

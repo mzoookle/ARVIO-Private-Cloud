@@ -42,6 +42,7 @@ import { AddonsSection, CatalogsSection, HomeServerSection, LiveTvSection, Metad
 import { TelegramSection } from "./sections/Telegram";
 import { AndroidTvSection, AppearanceSection, BrowserSection } from "./sections/Devices";
 import { AboutSection } from "./sections/About";
+import { YoutubeInstancesSection } from "./sections/YoutubeInstances";
 import { ScopeBadge } from "./ui";
 
 const SECTIONS = [
@@ -58,6 +59,7 @@ const SECTIONS = [
   { id: "tv", group: "Sources", label: "Live TV", icon: Tv },
   { id: "homeserver", group: "Sources", label: "Home server", icon: Server },
   { id: "telegram", group: "Sources", label: "Telegram", icon: Send },
+  { id: "youtube", group: "Sources", label: "YouTube", icon: Play },
   { id: "metadata", group: "Sources", label: "Metadata and keys", icon: Database },
   { id: "appearance", group: "Devices", label: "Home and appearance", icon: Palette },
   { id: "android", group: "Devices", label: "Android and TV", icon: Tv },
@@ -163,7 +165,7 @@ export function SettingsScreen() {
     clearSourceSettingsRequest();
     const navigate = (event: Event) => {
       const target = (event as CustomEvent).detail;
-      if (target !== "homeserver" && target !== "tv" && target !== "catalogs") return;
+      if (target !== "homeserver" && target !== "tv" && target !== "catalogs" && target !== "youtube") return;
       clearSourceSettingsRequest();
       open(target);
     };
@@ -326,6 +328,7 @@ function SectionBody({ section, open }: { section: SectionId; open: (id: string,
     case "homeserver": return <HomeServerSection />;
     case "telegram":
       return config.telegramEnabled ? <TelegramSection /> : null;
+    case "youtube": return <YoutubeInstancesSection />;
     case "metadata": return <MetadataSection />;
     case "appearance": return <AppearanceSection />;
     case "android": return <AndroidTvSection />;

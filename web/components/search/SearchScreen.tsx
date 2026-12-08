@@ -15,6 +15,7 @@ import { MediaCard } from '@/components/media/MediaCard';
 import { MediaRail } from '@/components/media/MediaRail';
 import { GlobalYoutubeResults } from './GlobalYoutubeResults';
 import { canUseGlobalYoutubeSearch } from '@/lib/youtube/globalSearch';
+import { requestSourceSettings } from '@/lib/sourceSetup';
 import '@/app/search.css';
 
 type Picker = 'genre' | 'rating' | 'decade' | 'language' | 'sort';
@@ -290,7 +291,7 @@ export function SearchScreen() {
     </section>}
 
     {youtubeMode ? <GlobalYoutubeResults key={youtubeScope} accountId={auth?.userId} query={query}
-      onRemember={remember} onConfigure={() => setSection('youtube')} /> : showRows ? <div className="search-discover-rows">
+      onRemember={remember} onConfigure={() => { requestSourceSettings('youtube'); setSection('settings'); }} /> : showRows ? <div className="search-discover-rows">
       {discoverRows === null ? skeleton : discoverRows.map((row) => <MediaRail key={row.id} category={{ ...row, title: rowTitle(row.id, row.title) }} onOpen={open} />)}
     </div> : <>
       <div className="search-results-head">
