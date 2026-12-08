@@ -32,12 +32,12 @@ internal class DolbyVisionStripTransformer(
     private var loggedFirstStrip = false
 
     override fun onDolbyVisionBlockAdditionalData(
-        blockAdditionalData: ByteArray?,
+        blockAdditionalData: ByteArray,
         blockAddIdType: Int,
         dolbyVisionConfigBytes: ByteArray?
-    ): ByteArray? {
+    ): ByteArray {
         // Strip mode: never retain the BlockAdditional RPU.
-        if (blockAdditionalData == null) return null
+        //if (blockAdditionalData == null) return null
         return ByteArray(0)
     }
 
@@ -52,23 +52,22 @@ internal class DolbyVisionStripTransformer(
     override fun lastTransformedSampleLength(): Int = lastTransformedLength
 
     override fun transformHevcSample(
-        sampleLengthDelimitedData: ByteArray?,
+        sampleLengthDelimitedData: ByteArray,
         sampleLength: Int,
         nalUnitLengthFieldLength: Int,
         blockAdditionalData: ByteArray?,
         dolbyVisionConfigBytes: ByteArray?
-    ): ByteArray? {
-        val sample = sampleLengthDelimitedData ?: return null
+    ): ByteArray {
         lastTransformedLength = sampleLength
 
         // Profile 5 has NO backward-compatible base layer (IPTPQc2) — stripping its RPU would
         // leave undisplayable purple/green video. Pass through untouched.
         if (resolveProfile(dolbyVisionConfigBytes) == 5) {
-            return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
+            return stripHdr10PlusIfEnabled(sampleLengthDelimitedData, sampleLength, nalUnitLengthFieldLength) ?: sampleLengthDelimitedData
         }
 
         val stripped = HevcDvRpuStripper.stripRpuLengthDelimited(
-            sample, sampleLength, nalUnitLengthFieldLength
+            sampleLengthDelimitedData, sampleLength, nalUnitLengthFieldLength
         )
         if (stripped != null) {
             samplesStripped.incrementAndGet()
@@ -79,7 +78,7 @@ internal class DolbyVisionStripTransformer(
             lastTransformedLength = stripped.size
             return stripHdr10PlusIfEnabled(stripped, stripped.size, nalUnitLengthFieldLength) ?: stripped
         }
-        return stripHdr10PlusIfEnabled(sample, sampleLength, nalUnitLengthFieldLength) ?: sample
+        return stripHdr10PlusIfEnabled(sampleLengthDelimitedData, sampleLength, nalUnitLengthFieldLength) ?: sampleLengthDelimitedData
     }
 
     override fun onDolbyVisionCodecString(

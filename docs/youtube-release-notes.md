@@ -1,23 +1,29 @@
-# Release notes — Self-hosted YouTube integration
+# Release notes — YouTube and Android maintenance
 
-This release adds a configurable Invidious integration to ARVIO Private Cloud. A separately operated Invidious instance is required.
+Draft for the next private ARVIO release. Set the final version, commit and publication date after release validation.
 
-## What's new
+## YouTube
+- Dedicated YouTube browsing, search, channel uploads, subscriptions, Watch Later, playlists and history. An independently operated Invidious instance is required.
+- Native Android mobile and TV playback, restart, and device-dependent higher resolutions and codecs (4K, HDR, VP9, AV1, Opus).
+- Native Web DASH playback and compatible proxied live HLS, with automatic/manual quality, fullscreen and picture-in-picture where supported.
+- Shared native player from the dedicated YouTube tab and global YT search. Android voice search and TV remote navigation improvements.
+- Profile-scoped history and cross-device resume; protect saved Web checkpoints when history is unavailable at playback startup.
+- SponsorBlock on Android and Web: category-colored timeline, automatic skip, manual skip and undo. Kids inherit the oldest adult profile's selected categories.
+- Read-only responsive comments for adult profiles; sort Top/Newest and load more without interrupting playback.
+- Device-local playback settings beside Playlists, including fullscreen, preferred resolution and adult-only comments default. Kids can change fullscreen and quality.
+- Optional build-time Invidious and SponsorBlock origins, with user overrides and explicit disables retained.
 
-- Dedicated YouTube browsing, search, channel uploads, subscriptions, Watch Later, custom playlists and history.
-- Private Cloud synchronization of supported YouTube library state and settings, with profile-specific access controls.
-- Native Android mobile and Android TV playback, automatic/manual quality selection, resume, restart, and device-dependent support for higher resolutions and codecs including 4K, HDR, VP9, AV1 and Opus.
-- Fullscreen playback, a device-local Start fullscreen preference and an integrated YouTube playback options menu.
-- Optional SponsorBlock-compatible API support, eight selectable categories, category-colored segments on one native timeline, auto/manual skipping and undo.
-- Bounded metadata caching, restricted media redirects, and automated tests for playback, synchronization and SponsorBlock.
+## Maintenance and deployment
+- Bounded metadata caching, restricted media destinations and regression coverage for playback, synchronization and SponsorBlock.
+- Android Gradle/AGP, Kotlin and SDK updates; verify signed upgrade, existing media playback and account synchronization before publication.
+- Web container build forwards optional public YouTube origins; blank defaults do not enable a placeholder service.
+- Private sideload release builds require a configured release signing keystore.
+- No new database migration for the YouTube changes. Keep prior signed APK, container images and update metadata; do not downgrade an installed APK by uninstalling it.
 
-## Limitations
+## Known limitations
+- Native Web playback requires proxied manifests/media with compatible CORS and supported browser codecs. Live HLS depends on the instance. Fullscreen and PiP depend on browser APIs.
+- External playback and live videos do not report resume checkpoints. Closing the browser may interrupt a final asynchronous checkpoint.
+- YouTube is disabled for kids unless an adult opts in; the dedicated Invidious tab is not an age filter. Kids cannot edit instance URLs, SponsorBlock categories or comments defaults.
+- Default origins are public build configuration, not credentials. Rebuild Web after changing them.
 
-- Web opens the configured external Invidious watch page; external playback does not record native checkpoints.
-- Native SponsorBlock and the integrated playback controls are Android-only.
-- Live playback requires a usable upstream HLS manifest; available formats depend on the source and device.
-- YouTube is disabled by default for kids profiles. Adult opt-in is not content filtering.
-
-## Upgrade
-
-Upgrade the Private Cloud API, Web and signed Android app together. The YouTube integration introduces no database schema migration. Preserve the existing signing identity and use a higher private version code. See the [Invidious guide](invidious-youtube.md) and [release validation checklist](youtube-release-validation.md).
+See [Invidious setup](invidious-youtube.md), [playback defaults](youtube-playback-defaults.md) and [release validation](youtube-release-validation.md).

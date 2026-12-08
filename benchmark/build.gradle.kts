@@ -1,10 +1,11 @@
+import com.android.build.api.dsl.TestExtension
+
 plugins {
     id("com.android.test")
-    id("org.jetbrains.kotlin.android")
     id("androidx.baselineprofile")
 }
 
-android {
+extensions.configure<TestExtension> {
     namespace = "com.arvio.benchmark"
     compileSdk = 37
 

@@ -125,6 +125,8 @@ services:
       dockerfile: private-cloud.Dockerfile
       args:
         ARVIO_PUBLIC_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME:?Set HOST_NAME}
+        NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL: "${NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL:-}"
+        NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL: "${NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL:-}"
     restart: unless-stopped
     init: true
     security_opt:

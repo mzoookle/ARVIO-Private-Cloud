@@ -35,6 +35,8 @@ fun normalizeYoutubeOrigin(input: String): String? {
 interface YoutubeProvider {
     suspend fun search(query: String, page: Int = 1): List<YoutubeVideo>
     suspend fun details(video: YoutubeVideo): YoutubeDetails
+    suspend fun comments(video: YoutubeVideo, newest: Boolean = false, continuation: String? = null): YoutubeCommentPage =
+        throw UnsupportedOperationException("Comments unavailable")
     suspend fun channelVideos(channelId: String, continuation: String? = null): YoutubeChannelPage
     suspend fun playback(video: YoutubeVideo): YoutubePlayback
     suspend fun playback(video: YoutubeVideo, capabilities: YoutubeDecodeCapabilities): YoutubePlayback = playback(video)
@@ -68,6 +70,18 @@ class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
             .addPathSegments("api/v1/videos").addPathSegment(checkedId(video.id))
             .addQueryParameter("local", "false").build()
         return detailCache.read(url.toString(), 120_000L) { parseYoutubeDetails(fetchJson(url), video.copy(resume = null)) }
+    }
+
+    override suspend fun comments(video: YoutubeVideo, newest: Boolean, continuation: String?): YoutubeCommentPage {
+        val builder = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
+            .addPathSegments("api/v1/comments").addPathSegment(checkedId(video.id))
+            .addQueryParameter("source", "youtube").addQueryParameter("format", "json")
+            .addQueryParameter("sort_by", if (newest) "new" else "top")
+        if (!continuation.isNullOrBlank()) {
+            require(continuation.length <= 8192)
+            builder.addQueryParameter("continuation", continuation)
+        }
+        return parseYoutubeComments(fetchJson(builder.build()), video.id)
     }
 
     override suspend fun channelVideos(channelId: String, continuation: String?): YoutubeChannelPage {

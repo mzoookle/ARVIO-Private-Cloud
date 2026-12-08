@@ -5,6 +5,7 @@ package com.arflix.tv.ui.screens.player.audiosync
 import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import java.nio.ByteBuffer
@@ -25,6 +26,7 @@ internal interface PlaybackPcmListener {
  * E-AC3 or DTS decoders and HLS/DASH streams) but only in real time, without look-ahead. Nothing is
  * modified; passthrough/offloaded (still encoded) audio is ignored.
  */
+@UnstableApi
 internal class PlaybackAudioTap(
     sink: AudioSink,
     private val listener: PlaybackPcmListener,
@@ -34,14 +36,15 @@ internal class PlaybackAudioTap(
     private var lastPresentationTimeUs = C.TIME_UNSET
     private var mono = FloatArray(0)
 
-    override fun configure(inputFormat: Format, specifiedBufferSize: Int, outputChannels: IntArray?) {
+    override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
+        val inputFormat = audioSinkConfig.format
         pcmFormat = inputFormat.takeIf {
             it.sampleMimeType == MimeTypes.AUDIO_RAW &&
-                (it.pcmEncoding == C.ENCODING_PCM_16BIT || it.pcmEncoding == C.ENCODING_PCM_FLOAT) &&
-                it.channelCount > 0 && it.sampleRate > 0
+                    (it.pcmEncoding == C.ENCODING_PCM_16BIT || it.pcmEncoding == C.ENCODING_PCM_FLOAT) &&
+                    it.channelCount > 0 && it.sampleRate > 0
         }
         lastPresentationTimeUs = C.TIME_UNSET
-        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+        super.configure(audioSinkConfig)
     }
 
     override fun setOutputStreamOffsetUs(outputStreamOffsetUs: Long) {

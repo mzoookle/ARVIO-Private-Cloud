@@ -51,7 +51,7 @@ fun ObserveNavigationVisibility(profileId: String?) {
     val context = LocalContext.current
     val youtubeUrl by remember(context) {
         context.settingsDataStore.data.map { prefs ->
-            prefs[com.arflix.tv.youtube.YoutubeConfigKey].orEmpty()
+            com.arflix.tv.youtube.effectiveYoutubeOrigin(prefs[com.arflix.tv.youtube.YoutubeConfigKey])
         }.distinctUntilChanged()
     }.collectAsStateWithLifecycle(initialValue = "")
     SideEffect { YoutubeNavigation.baseUrl = youtubeUrl }

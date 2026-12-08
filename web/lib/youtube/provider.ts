@@ -1,4 +1,32 @@
-/** YouTube metadata browsing via a configured Invidious instance. Playback is external on Web. */
+/** YouTube metadata browsing and proxied DASH via a configured Invidious instance. */
+
+/** Use only the configured instance and the expected video manifest route. */
+export function proxiedDashUrl(origin: string, id: string, advertised?: unknown): string {
+  const base = normalizeYoutubeOrigin(origin);
+  if (!base) throw new Error("Invalid Invidious origin");
+  const path = `/api/manifest/dash/id/${checkedId(id)}`;
+  const fallback = new URL(path, base);
+  let url = fallback;
+  if (typeof advertised === "string" && advertised) {
+    try {
+      const candidate = new URL(advertised, base);
+      if (candidate.origin === base && !candidate.username && !candidate.password && !candidate.hash &&
+          (candidate.pathname === path || candidate.pathname === `/companion${path}`)) url = candidate;
+    } catch { /* Ignore malformed/untrusted advertised URLs; use the instance route. */ }
+  }
+  // Preserve signed query values returned by the instance; request proxying explicitly.
+  url.searchParams.set("local", "true");
+  return url.toString();
+}
+
+/** Check each URL requested by dash.js before dispatch, not just the initial MPD. */
+export function isProxiedDashRequest(origin: string, raw: string): boolean {
+  try {
+    const base = normalizeYoutubeOrigin(origin);
+    const url = new URL(raw);
+    return !!base && url.origin === base && !url.username && !url.password && !url.hash;
+  } catch { return false; }
+}
 export interface YoutubeVideo {
   id: string;
   title: string;
@@ -133,6 +161,40 @@ export class InvidiousYoutubeProvider implements YoutubeProvider {
       const parsed=parseYoutubeVideo(root);
       return {video:parsed?{...video,...parsed}:video,description:typeof root.description === "string" ? root.description.slice(0,12000) : ""};
     });
+  }
+  /** Resolve fresh metadata: never put a signed manifest URL in the metadata cache. */
+  async dashManifest(video: YoutubeVideo, signal?: AbortSignal): Promise<string> {
+    if (video.live) throw new Error("Live DASH playback is not supported");
+    const id = checkedId(video.id);
+    const url = new URL(`${this.base}/api/v1/videos/${id}?local=true`);
+    const root = await this.json(url, signal) as Record<string,unknown>;
+    if (!root || root.videoId !== id || root.error || root.liveNow === true || root.isUpcoming === true) {
+      throw new Error("Video unavailable for DASH playback");
+    }
+    return proxiedDashUrl(this.base, id, root.dashUrl);
+  }
+  /** Fresh live metadata; only an explicitly proxied, same-origin HLS manifest is accepted. */
+  async liveManifest(video: YoutubeVideo, signal?: AbortSignal): Promise<string> {
+    const id = checkedId(video.id);
+    const root = await this.json(new URL(`${this.base}/api/v1/videos/${id}?local=true`), signal) as Record<string,unknown>;
+    if (!root || root.videoId !== id || root.error || root.liveNow !== true || typeof root.hlsUrl !== "string") {
+      throw new Error("No live HLS manifest available");
+    }
+    const url = new URL(root.hlsUrl, this.base);
+    if (!isProxiedDashRequest(this.base, url.toString())) throw new Error("Unapproved HLS origin");
+    return url.toString();
+  }
+  /** Read-only comments; uses the same bounded, cancellable JSON transport as metadata. */
+  async comments(video: YoutubeVideo, newest = false, continuation?: string, signal?: AbortSignal): Promise<unknown> {
+    const url = new URL(`${this.base}/api/v1/comments/${checkedId(video.id)}`);
+    url.searchParams.set("source", "youtube");
+    url.searchParams.set("format", "json");
+    url.searchParams.set("sort_by", newest ? "new" : "top");
+    if (continuation) {
+      if (continuation.length > 8192) throw new Error("Invalid comments continuation");
+      url.searchParams.set("continuation", continuation);
+    }
+    return this.json(url, signal);
   }
   async channelVideos(id: string, continuation?: string, signal?: AbortSignal) {
     if (!/^UC[A-Za-z0-9_-]{22}$/.test(id)) throw new Error("Invalid channel ID");

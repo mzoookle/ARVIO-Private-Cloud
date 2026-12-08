@@ -87,18 +87,20 @@ internal fun YoutubeNativePlayerDialog(
     initialPositionMs: Long = 0L,
     sponsorOrigin: String = "",
     sponsorCategories: Set<String> = com.arflix.tv.youtube.defaultYoutubeSponsorCategories,
+    allowComments: Boolean = false,
     onCheckpoint: (YoutubeResume, Boolean) -> Unit = { _, _ -> },
 ) {
     val accent = resolveAccentColor(fallback = Color.White)
     val context = LocalContext.current
     // Presentation preference is intentionally device-local, independent of Cloud playback state.
-    val playerPreferences = remember(context) {
-        context.applicationContext.getSharedPreferences("arvio_youtube_player", android.content.Context.MODE_PRIVATE)
-    }
+    val playerPreferences = remember(context) { youtubePlaybackPreferences(context) }
     var startFullscreen by remember(playerPreferences) {
         mutableStateOf(playerPreferences.getBoolean("start_fullscreen", false))
     }
     var fullscreen by remember(provider, video.id) { mutableStateOf(startFullscreen) }
+    var commentsOpen by remember(provider, video.id) { mutableStateOf(playerPreferences.getBoolean("show_comments", true)) }
+    var commentsFocusRequest by remember(provider, video.id) { mutableIntStateOf(0) }
+    var playerFocusRequest by remember(provider, video.id) { mutableIntStateOf(0) }
     var attempt by remember(provider, video.id) { mutableIntStateOf(0) }
     var playback by remember(provider, video.id, attempt) { mutableStateOf<YoutubePlayback?>(null) }
     var loading by remember(provider, video.id, attempt) { mutableStateOf(true) }
@@ -124,7 +126,10 @@ internal fun YoutubeNativePlayerDialog(
     }
     val checkpoints = remember(provider, video.id) { YoutubeCheckpointTracker(video.durationSeconds?.toLong()?.times(1000L)) }
     var hasStarted by remember(provider, video.id) { mutableStateOf(false) }
-    var quality by remember(provider, video.id) { mutableStateOf<Int?>(null) }
+    var quality by remember(provider, video.id) {
+        mutableStateOf(readYoutubeDefaultQuality(playerPreferences))
+    }
+    var defaultQualityApplied by remember(provider, video.id) { mutableStateOf(false) }
     var qualityOpen by remember(provider, video.id) { mutableStateOf(false) }
     var resumePlaying by remember(provider, video.id) { mutableStateOf(true) }
     // Non-observable handle: switching streams reads the actual position, not a sampled value.
@@ -138,8 +143,11 @@ internal fun YoutubeNativePlayerDialog(
         try {
             val capabilities = withContext(Dispatchers.Default) { youtubeDeviceCapabilities(context) }
             val resolved = withContext(Dispatchers.Default) { provider.playback(video, capabilities) }
-            // A fresh API response can omit a previously selected quality.
-            if (quality != null && resolved.atQuality(quality) == null) quality = null
+            // Apply the device's preferred resolution once, never overwrite a session choice on retry.
+            if (!defaultQualityApplied) {
+                quality = chooseYoutubeDefaultQuality(quality, resolved.qualities)
+                defaultQualityApplied = true
+            } else if (quality?.let { it !in resolved.qualities } == true) quality = null
             playback = resolved
         }
         catch (e: CancellationException) { throw e }
@@ -243,7 +251,13 @@ internal fun YoutubeNativePlayerDialog(
                     restoreQualityFocus = false
                 }
             }
-            Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+            // Keep the player in a stable composition slot when the panel is shown or resized.
+            BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                val showComments = allowComments && commentsOpen && !immersive && hasPlayableSurface && !video.live && stream?.isLive != true
+                val wide = maxWidth >= 840.dp && maxHeight >= 300.dp
+                val sideWidth = if (showComments && wide) (maxWidth * 0.32f).coerceIn(280.dp, 420.dp) else 0.dp
+                val bottomHeight = if (showComments && !wide) maxHeight * 0.45f else 0.dp
+                Box(Modifier.fillMaxSize().padding(end = sideWidth, bottom = bottomHeight), contentAlignment = Alignment.Center) {
                 when {
                     loading -> CircularProgressIndicator(color = accent)
                     forbidden -> Text(stringResource(R.string.invidious_player_forbidden), color = Color.White)
@@ -261,7 +275,20 @@ internal fun YoutubeNativePlayerDialog(
                             accent = accent,
                             fullscreen = immersive,
                             videoTitle = video.title,
+                            playerFocusRequest = playerFocusRequest,
                             options = { dismiss ->
+                                if (allowComments && !video.live && !stream.isLive) {
+                                    YoutubeButton(stringResource(R.string.invidious_comments_show), accent) {
+                                        commentsOpen = true
+                                        fullscreen = false
+                                        commentsFocusRequest++
+                                        dismiss()
+                                    }
+                                    if (showComments) YoutubeButton(stringResource(R.string.invidious_comments_hide), accent) {
+                                        commentsOpen = false
+                                        dismiss()
+                                    }
+                                }
                                 if (qualities.isNotEmpty()) {
                                     val qualityLabel = quality?.let { stringResource(R.string.invidious_quality_resolution, it) }
                                         ?: stream.height.takeIf { it > 0 }?.let { stringResource(R.string.invidious_quality_auto_resolution, it) }
@@ -307,6 +334,15 @@ internal fun YoutubeNativePlayerDialog(
                             })
                     }
                 }
+                }
+                if (showComments) YoutubeCommentsPanel(
+                    provider = provider, video = video, accent = accent, touch = touch,
+                    focusRequest = commentsFocusRequest,
+                    onReturn = { playerFocusRequest++ },
+                    onHide = { commentsOpen = false; playerFocusRequest++ },
+                    modifier = if (wide) Modifier.align(Alignment.CenterEnd).width(sideWidth).fillMaxHeight()
+                    else Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(bottomHeight),
+                )
             }
             LaunchedEffect(failed, forbidden, video.live, touch) {
                 if (!touch && failed) {
@@ -364,6 +400,7 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
                                  accent: Color,
                                  fullscreen: Boolean,
                                  videoTitle: String,
+                                 playerFocusRequest: Int,
                                  options: @Composable (() -> Unit) -> Unit,
                                  externalOptions: @Composable () -> Unit,
                                  onFullscreenChanged: (Boolean) -> Unit,
@@ -401,6 +438,14 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
     // position until this surface is ready and the user actually started playback.
     var playedOnSurface by remember(player) { mutableStateOf(false) }
     val nativeView = remember(player) { arrayOfNulls<PlayerView>(1) }
+    var lastPlayerFocusRequest by remember(player) { mutableIntStateOf(playerFocusRequest) }
+    LaunchedEffect(playerFocusRequest) {
+        if (!touch && playerFocusRequest != lastPlayerFocusRequest) {
+            lastPlayerFocusRequest = playerFocusRequest
+            withFrameNanos { }
+            nativeView[0]?.requestFocus()
+        }
+    }
     fun checkpoint(allowStart: Boolean = false) {
         if (!playedOnSurface && !(previouslyStarted && player.playbackState == Player.STATE_READY)) return
         currentOnProgress(player.currentPosition.coerceAtLeast(0L), player.duration,

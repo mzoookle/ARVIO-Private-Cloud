@@ -6,7 +6,7 @@ pluginManagement {
     }
 }
 plugins {
-    id("org.gradle.toolchains.foojay-resolver-convention") version "0.10.0"
+    id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0"
 }
 
 // Newer R8 than the one AGP bundled. The bundled R8 miscompiled PlayerScreen in release
@@ -21,7 +21,7 @@ buildscript {
         google()
     }
     dependencies {
-        classpath("com.android.tools:r8:9.5.29")
+        classpath("com.android.tools:r8:9.6.0")
     }
 }
 

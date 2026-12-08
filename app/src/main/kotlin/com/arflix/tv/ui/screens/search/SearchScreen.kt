@@ -1191,7 +1191,7 @@ fun SearchScreen(
     }
     if (viewModel.invidiousSearchAvailable && invidiousProvider != null && currentProfile != null) {
         invidiousVideo?.let { video ->
-            SearchYoutubePlayback(invidiousProvider, video, currentProfile.id, isTouchDevice) {
+            SearchYoutubePlayback(invidiousProvider, video, currentProfile.id, isTouchDevice, allowComments = !currentProfile.isKidsProfile) {
                 invidiousVideo = null
                 restoreInvidiousFocus = true
             }

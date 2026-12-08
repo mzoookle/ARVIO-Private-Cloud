@@ -82,7 +82,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         categories
     } else emptySet()
     var sponsorCategoriesOpen by remember { mutableStateOf(false) }
-    var sponsorSettingsOpen by remember { mutableStateOf(false) }
+    var playbackSettingsOpen by remember { mutableStateOf(false) }
     val store = remember(context.applicationContext, currentProfile.id) { YoutubeLibraryStore(context, currentProfile.id) }
     val scope = rememberCoroutineScope()
     var library by remember { mutableStateOf<YoutubeLibrary?>(null) }
@@ -232,20 +232,24 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                     YoutubeField(query, { query = it.take(200) }, stringResource(R.string.youtube_search), accent,
                         Modifier.focusRequester(firstFocus), ImeAction.Search, touch,
                         voiceSearch = voiceSearch, submit = submitTyped)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        YoutubeButton(stringResource(R.string.invidious_search_button), accent, enabled = query.isNotBlank()) { submitTyped() }
-                        if (!currentProfile.isKidsProfile) {
-                            YoutubeButton(stringResource(R.string.youtube_settings), accent) { YoutubeNavigation.configure() }
-                            YoutubeButton(stringResource(R.string.invidious_sponsorblock_settings), accent) { sponsorSettingsOpen = true }
-                            if (sponsorOrigin.isNotBlank() && library != null) YoutubeButton(stringResource(R.string.invidious_sponsorblock_categories), accent) { sponsorCategoriesOpen = true }
-                        }
-                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        YoutubeButton(stringResource(R.string.invidious_section_search), accent) { section = YoutubeSection.SEARCH }
+                        YoutubeButton(stringResource(R.string.invidious_section_search), accent) {
+                            // One Search button for navigation and remote-friendly submission.
+                            if (query.isNotBlank() && (section == YoutubeSection.SEARCH || query.trim() != submitted)) {
+                                submitTyped()
+                            } else {
+                                section = YoutubeSection.SEARCH
+                            }
+                        }
                         YoutubeButton(stringResource(R.string.invidious_subscription_feed), accent, enabled = library != null) { section = YoutubeSection.FEED }
                         YoutubeButton(stringResource(R.string.invidious_subscriptions), accent, enabled = library != null) { section = YoutubeSection.SUBSCRIPTIONS }
                         YoutubeButton(stringResource(R.string.invidious_history), accent, enabled = library != null) { section = YoutubeSection.HISTORY }
                         YoutubeButton(stringResource(R.string.invidious_playlists), accent, enabled = library != null) { section = YoutubeSection.PLAYLISTS }
+                        YoutubeButton(stringResource(R.string.invidious_playback_defaults), accent) { playbackSettingsOpen = true }
+                        if (!currentProfile.isKidsProfile) {
+                            YoutubeButton(stringResource(R.string.invidious_sponsorblock_categories), accent,
+                                enabled = sponsorOrigin.isNotBlank() && library != null) { sponsorCategoriesOpen = true }
+                        }
                     }
                     if (libraryError) Text(stringResource(R.string.invidious_library_error), color = MaterialTheme.colorScheme.error)
                     if (section == YoutubeSection.SEARCH) when {
@@ -397,8 +401,9 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         title = { Text(stringResource(R.string.invidious_delete_playlist)) },
         confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.deletePlaylist(id) }; confirmDelete = null } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmDelete = null } }) }
-    if (sponsorSettingsOpen && !currentProfile.isKidsProfile) {
-        YoutubeSponsorSetupDialog(touch, onDismiss = { sponsorSettingsOpen = false })
+    if (playbackSettingsOpen) {
+        YoutubePlaybackDefaultsDialog(touch, accent, allowComments = !currentProfile.isKidsProfile,
+            onDismiss = { playbackSettingsOpen = false })
     }
     if (sponsorCategoriesOpen && !currentProfile.isKidsProfile && library != null) {
         YoutubeSponsorCategoriesDialog(library?.sponsorCategories ?: defaultYoutubeSponsorCategories, touch, accent,
@@ -419,6 +424,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 onExternalApp = { selectedVideo = null; open(youtubeExternalUrl(video), true) },
                 initialPositionMs = initialPosition,
                 sponsorOrigin = sponsorOrigin,
+                allowComments = !currentProfile.isKidsProfile,
                 sponsorCategories = if (currentProfile.isKidsProfile) inheritedSponsorCategories
                     else library?.sponsorCategories ?: defaultYoutubeSponsorCategories,
                 onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
@@ -628,7 +634,7 @@ fun YoutubeSetupDialog(touch: Boolean, onDismiss: () -> Unit) {
 
 /** Bridge the TV Material3 palette for all standard Material3 YouTube dialogs. */
 @Composable
-private fun YoutubeAlertDialog(
+internal fun YoutubeAlertDialog(
     accent: Color,
     onDismissRequest: () -> Unit,
     title: @Composable () -> Unit,

@@ -1,3 +1,5 @@
+@file:Suppress("UnstableApiUsage")
+import com.android.build.api.dsl.ApplicationExtension
 import java.util.Properties
 import java.net.URI
 import java.security.MessageDigest
@@ -6,7 +8,6 @@ import java.nio.file.StandardCopyOption
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     // Kotlin 2.0+: Compose compiler is its own plugin, not a
     // `composeOptions.kotlinCompilerExtensionVersion` pin. Version tracks
     // Kotlin in the root build.gradle.kts.
@@ -25,6 +26,7 @@ val sherpaOnnxVersion = "1.13.8"
 val sherpaOnnxSha256 = "633c24321e06b1fe79feafa03ea16cbc0f8a286641e2da3559bac91bdb13bd96"
 val sherpaOnnxAar = layout.projectDirectory.file("libs/sherpa-onnx-$sherpaOnnxVersion.aar")
 val downloadSherpaOnnx = tasks.register("downloadSherpaOnnx") {
+    description = "Download Sherpa"
     val aar = sherpaOnnxAar.asFile
     inputs.property("version", sherpaOnnxVersion)
     inputs.property("sha256", sherpaOnnxSha256)
@@ -53,13 +55,14 @@ val downloadSherpaOnnx = tasks.register("downloadSherpaOnnx") {
 
 val discordSdkAar = layout.projectDirectory.file("libs/discord_partner_sdk.aar").asFile
 val hasDiscordSdk = discordSdkAar.isFile
-val includeX86Abis = providers.gradleProperty("includeX86Abis")
+val includeX86Abs = providers.gradleProperty("includeX86Abis")
     .orNull
     ?.toBooleanStrictOrNull() == true
 
-android {
+extensions.configure<ApplicationExtension> {
     namespace = "com.arflix.tv"
-    compileSdk = 36
+    compileSdk = 37
+    compileSdkMinor = 1
     ndkVersion = "28.2.13676358"
 
     flavorDimensions += "distribution"
@@ -68,7 +71,8 @@ android {
         applicationId = "com.arvio.tv"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Fire TV devices can be as low as Android 7.1 (API 25) or lower depending on model/OS.
-        minSdk = 23
+        minSdk = 24
+        //noinspection OldTargetApi
         targetSdk = 36
         versionCode = 325
         versionName = "2.5"
@@ -79,6 +83,9 @@ android {
         // Use the same resolution for generated values and release validation.
         buildConfigField("String", "TELEGRAM_API_ID", "\"${escapeBuildConfigString(localSecretValue("TELEGRAM_API_ID"))}\"")
         buildConfigField("String", "TELEGRAM_API_HASH", "\"${escapeBuildConfigString(localSecretValue("TELEGRAM_API_HASH"))}\"")
+        // Optional public origins, not credentials. Explicit saved settings take precedence.
+        buildConfigField("String", "YOUTUBE_DEFAULT_INVIDIOUS_URL", "\"${escapeBuildConfigString(localSecretValue("YOUTUBE_DEFAULT_INVIDIOUS_URL"))}\"")
+        buildConfigField("String", "YOUTUBE_DEFAULT_SPONSORBLOCK_URL", "\"${escapeBuildConfigString(localSecretValue("YOUTUBE_DEFAULT_SPONSORBLOCK_URL"))}\"")
         // Public endpoint override for isolated preview testing; never a provider API key.
         buildConfigField("String", "SPORTS_METADATA_URL", "\"${escapeBuildConfigString(localSecretValue("SPORTS_METADATA_URL"))}\"")
         // Emergency Supabase cost guard. Keep high-volume public metadata and
@@ -119,7 +126,7 @@ android {
         ndk {
             abiFilters += buildList {
                 addAll(listOf("armeabi-v7a", "arm64-v8a"))
-                if (includeX86Abis) {
+                if (includeX86Abs) {
                     addAll(listOf("x86", "x86_64"))
                 }
             }
@@ -283,14 +290,14 @@ android {
 
     sourceSets {
         getByName("main") {
-            java.srcDir("src/main/tdlib-java")
+            java.directories.add("src/main/tdlib-java")
             // Vendored media3 1.9.0 Matroska extractor with Dolby Vision P7 sample hooks
             // (see dvmkv/package-info.java for the re-vendoring procedure on media3 bumps).
-            java.srcDir("src/main/dvmkv-java")
+            java.directories.add("src/main/dvmkv-java")
             // Vendored media3 1.9.0 TS extractor that keeps every DVB subtitle stream in HLS
             // (see iptvts/package-info.java for the re-vendoring procedure on media3 bumps).
-            java.srcDir("src/main/iptvts-java")
-            res.srcDir("src/main/res-player")
+            java.directories.add("src/main/iptvts-java")
+            res.directories.add("src/main/res-player")
         }
     }
 
@@ -325,10 +332,10 @@ android {
             }
         }
     }
+}
 
-    baselineProfile {
-        mergeIntoMain = true
-    }
+baselineProfile {
+    mergeIntoMain = true
 }
 
 kotlin {
@@ -354,17 +361,18 @@ ksp {
     arg("dagger.hilt.android.internal.disableAndroidSuperclassValidation", "true")
 }
 
-    // Kotlin 2.3.0 emits class metadata v2.3.0, which Hilt 2.57's bundled
-    // kotlin-metadata-jvm (max v2.2.0) cannot read — hiltJavaCompile fails with
-    // "Provided Metadata instance has version 2.3.0". Force the reader library to
-    // 2.3.0 on every configuration (incl. Hilt's annotation-processor classpath) so
-    // Hilt 2.57 can process Kotlin 2.3.0 metadata without moving to Hilt 2.59 (AGP 9).
+    // Kotlin 2.5.0 emits class metadata v2.5.0, which Hilt's bundled
+    // kotlin-metadata-jvm (max older version) cannot read — hiltJavaCompile fails with
+    // "Provided Metadata instance has version 2.5.0". Force the reader library to
+    // 2.5.0 on every configuration (incl. Hilt's annotation-processor classpath) so
+    // Hilt can process Kotlin 2.5.0 metadata.
     configurations.all {
         resolutionStrategy {
-            force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0")
-            force("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.10.2")
-            force("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.10.2")
-            force("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+            force("org.jetbrains.kotlin:kotlin-metadata-jvm:2.5.0")
+            force("org.jetbrains.kotlinx:kotlinx-metadata-jvm:2.5.0")
+            force("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
+            force("org.jetbrains.kotlinx:kotlinx-coroutines-core-jvm:1.11.0")
+            force("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
         }
     }
 
@@ -377,42 +385,44 @@ ksp {
     }
 
     // Gson explicit pin to keep `JsonParser`/AST extension API stable with current sources.
-    implementation("com.google.code.gson:gson:2.10.1")
+    implementation("com.google.code.gson:gson:2.15.0")
 
     // Cast / Chromecast support
-    implementation("androidx.mediarouter:mediarouter:1.7.0")
-    implementation("com.google.android.gms:play-services-cast-framework:22.2.0")
+    implementation("androidx.mediarouter:mediarouter:1.9.0")
+    implementation("com.google.android.gms:play-services-cast-framework:23.0.0")
 
     // Core library desugaring for Java 8+ APIs
-    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.5")
 
     // Nullness annotations used by the vendored media3 Matroska extractor (src/main/dvmkv-java).
-    compileOnly("org.checkerframework:checker-qual:3.43.0")
+    compileOnly("org.checkerframework:checker-qual-android:4.5.0")
 
     // Core Android
-    implementation("androidx.core:core-ktx:1.12.0")
-    implementation("androidx.core:core-splashscreen:1.0.1")  // Android 12+ Splash Screen
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.9.4")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
+    implementation("androidx.core:core-ktx:1.19.1")
+    implementation("androidx.core:core-splashscreen:1.2.0")  // Android 12+ Splash Screen
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
     // Provides collectAsStateWithLifecycle — pauses Flow collection while the
     // screen is off so we don't drive recompositions on invisible UI.
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
-    implementation("androidx.activity:activity:1.10.0")
-    implementation("androidx.activity:activity-ktx:1.10.0")
-    implementation("androidx.activity:activity-compose:1.10.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
+    implementation("androidx.activity:activity:1.13.0")
+    implementation("androidx.activity:activity-ktx:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
 
     // Compose BOM. The app used to stay on 2024.06 because tv-foundation
     // 1.0.0-alpha11 crashed (invalid slot table on D-pad) with newer runtimes.
     // tv-foundation is gone now: lists are the standard Compose lazy lists with
     // TvPivotScroll (ui/focus) providing the TV pivot scrolling.
-    implementation(platform("androidx.compose:compose-bom:2026.05.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.compose.animation:animation")
-    implementation("dev.chrisbanes.haze:haze:0.7.3")
+    implementation("dev.chrisbanes.haze:haze:2.2.0")
+        implementation("dev.chrisbanes.haze:haze-blur-materials:2.2.0")
+        implementation("dev.chrisbanes.haze:haze-blur:2.2.0")
 
     // Compose for TV - Core TV components
     // Compose for TV components (tv-foundation's lazy lists are replaced by the
@@ -420,21 +430,21 @@ ksp {
     implementation("androidx.tv:tv-material:1.1.0")
 
     // Navigation
-    implementation("androidx.navigation:navigation-compose:2.8.9")
+    implementation("androidx.navigation:navigation-compose:2.10.2")
 
     // Hilt for DI — 2.57 (last stable for AGP 8.x). 2.59's Gradle plugin demands
     // AGP 9 + Gradle 9.1 and is broken there (dagger#5099). androidx.hilt is held at
     // stable 1.2.0 below so hilt-work doesn't drag dagger back up to 2.59.
-    implementation("com.google.dagger:hilt-android:2.57")
-    ksp("com.google.dagger:hilt-compiler:2.57")
-    implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
+    implementation("com.google.dagger:hilt-android:2.61")
+    ksp("com.google.dagger:hilt-compiler:2.61")
+    implementation("androidx.hilt:hilt-navigation-compose:1.4.0")
 
     // Leanback (TV compliance, browse fragments if needed)
-    implementation("androidx.leanback:leanback:1.1.0-rc02")
+    implementation("androidx.leanback:leanback:1.2.0")
     implementation("androidx.tvprovider:tvprovider:1.1.0")
 
     // ExoPlayer / Media3 for video playback
-    val media3Version = "1.9.0"
+    val media3Version = "1.11.1"
     implementation("androidx.media3:media3-exoplayer:$media3Version")
     implementation("androidx.media3:media3-exoplayer-hls:$media3Version")
     implementation("androidx.media3:media3-exoplayer-dash:$media3Version")
@@ -457,65 +467,65 @@ ksp {
     implementation("org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1")
 
     // Networking - Retrofit + OkHttp
-    implementation("com.squareup.retrofit2:retrofit:2.9.0")
-    implementation("com.squareup.retrofit2:converter-gson:2.9.0")
-    implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
-    implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
+    implementation("com.squareup.retrofit2:retrofit:3.0.0")
+    implementation("com.squareup.retrofit2:converter-gson:3.0.0")
+    implementation("com.squareup.okhttp3:okhttp:5.5.1")
+    implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:5.5.1")
+    implementation("com.squareup.okhttp3:logging-interceptor:5.5.1")
     // Cloudstream/NiceHttp require OkHttp 5; its Android initializer is flavor-specific.
     add("sideloadImplementation", "com.squareup.okhttp3:okhttp:5.3.2")
     add("sideloadImplementation", "com.squareup.okhttp3:logging-interceptor:5.3.2")
     add("sideloadImplementation", "com.squareup.okhttp3:okhttp-dnsoverhttps:5.3.2")
-    implementation("com.squareup.moshi:moshi:1.15.1")
-    implementation("com.squareup.moshi:moshi-kotlin:1.15.1")
+    implementation("com.squareup.moshi:moshi:1.15.2")
+    implementation("com.squareup.moshi:moshi-kotlin:1.15.2")
 
     // HTML parsing for catalog discovery.
-    implementation("org.jsoup:jsoup:1.17.2")
+    implementation("org.jsoup:jsoup:1.24.1")
 
     // Coroutines
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
 
     // Image loading - Coil
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("io.coil-kt:coil-gif:2.7.0")
     implementation("io.coil-kt:coil-svg:2.7.0")
-    implementation("androidx.palette:palette-ktx:1.0.0")
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.palette:palette-ktx:1.1.0")
+    implementation("com.google.zxing:core:3.5.4")
 
     // Supabase (optional - for cloud sync)
-    implementation("io.github.jan-tennert.supabase:postgrest-kt:2.0.4")
-    implementation("io.github.jan-tennert.supabase:gotrue-kt:2.0.4")
+    implementation("io.github.jan-tennert.supabase:postgrest-kt:3.9.0")
+    implementation("io.github.jan-tennert.supabase:gotrue-kt:2.6.1")
     // Ktor 2.3.12+ removes an internal-coroutines ABI dependency that crashes
     // the Telegram proxy with the coroutines version required by Firebase Sessions.
-    implementation(platform("io.ktor:ktor-bom:2.3.13"))
-    implementation("io.ktor:ktor-client-android:2.3.13")
+    implementation(platform("io.ktor:ktor-bom:3.6.2"))
+    implementation("io.ktor:ktor-client-android:3.6.2")
     // Ktor server modules used by Telegram streaming proxy
-    implementation("io.ktor:ktor-server-core:2.3.13")
-    implementation("io.ktor:ktor-server-cio:2.3.13")
-    implementation("io.ktor:ktor-server-call-logging:2.3.13")
-    implementation("io.ktor:ktor-server-host-common:2.3.13")
+    implementation("io.ktor:ktor-server-core:3.6.2")
+    implementation("io.ktor:ktor-server-cio:3.6.2")
+    implementation("io.ktor:ktor-server-call-logging:3.6.2")
+    implementation("io.ktor:ktor-server-host-common:3.6.2")
 
     // DataStore for preferences
-    implementation("androidx.datastore:datastore-preferences:1.0.0")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
 
     // Google Sign-In / Credential Manager for TV
-    implementation("androidx.credentials:credentials:1.3.0")
-    implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
-    implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+    implementation("androidx.credentials:credentials:1.6.0")
+    implementation("androidx.credentials:credentials-play-services-auth:1.6.0")
+    implementation("com.google.android.libraries.identity.googleid:googleid:1.2.1")
 
     // WorkManager for background sync
-    implementation("androidx.work:work-runtime-ktx:2.9.0")
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
     // Stable 1.2.0: the 1.4.0-rc01 RC depends on dagger Hilt 2.59 and forces the whole
     // graph onto the AGP-9-only (and currently broken) 2.59. 1.2.0 works with Hilt 2.57.
-    implementation("androidx.hilt:hilt-work:1.2.0")
-    ksp("androidx.hilt:hilt-compiler:1.2.0")
+    implementation("androidx.hilt:hilt-work:1.4.0")
+    ksp("androidx.hilt:hilt-compiler:1.4.0")
 
     // Profile installer for baseline profiles
-    implementation("androidx.profileinstaller:profileinstaller:1.3.1")
+    implementation("androidx.profileinstaller:profileinstaller:1.4.1")
 
     // Performance instrumentation
-    implementation("androidx.metrics:metrics-performance:1.0.0-alpha04")
-    implementation("androidx.tracing:tracing-ktx:1.2.0")
+    implementation("androidx.metrics:metrics-performance:1.0.0")
+    implementation("androidx.tracing:tracing-ktx:2.0.5")
 
     // Debug tools
     debugImplementation("androidx.compose.ui:ui-tooling")
@@ -523,7 +533,7 @@ ksp {
 
     // Firebase Crashlytics - optional, works when google-services.json is present
     // BoM 35 raises minSdk to 24; retain support for existing API 23 sideload devices.
-    implementation(platform("com.google.firebase:firebase-bom:34.14.1"))
+    implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-crashlytics")
     implementation("com.google.firebase:firebase-crashlytics-ndk")
     implementation("com.google.firebase:firebase-analytics")
@@ -554,29 +564,29 @@ ksp {
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
+    //testImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
     add("testSideloadImplementation", "com.squareup.okhttp3:mockwebserver:5.3.2")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
-    testImplementation("io.mockk:mockk:1.13.8")
-    testImplementation("app.cash.turbine:turbine:1.0.0")  // Flow testing
-    testImplementation("com.google.truth:truth:1.1.5")    // Better assertions
-    testImplementation("org.robolectric:robolectric:4.11.1")  // Android mocking
+    //testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    testImplementation("io.mockk:mockk:1.14.13")
+    testImplementation("app.cash.turbine:turbine:1.2.1")  // Flow testing
+    testImplementation("com.google.truth:truth:1.4.5")    // Better assertions
+    testImplementation("org.robolectric:robolectric:4.18.1")  // Android mocking
     // Compose UI tests on the JVM (Robolectric) for D-pad focus and scrolling.
-    testImplementation(platform("androidx.compose:compose-bom:2026.05.01"))
-    testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.compose.ui:ui-test-manifest")
+    //testImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    //testImplementation("androidx.compose.ui:ui-test-junit4")
+    //testImplementation("androidx.compose.ui:ui-test-manifest")
 
     // Android Instrumented Testing
-    androidTestImplementation(platform("androidx.compose:compose-bom:2026.05.01"))
-    androidTestImplementation("androidx.test.ext:junit:1.1.5")
-    androidTestImplementation("androidx.test:core-ktx:1.5.0")
-    androidTestImplementation("androidx.test:runner:1.5.2")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.2.0")
-    androidTestImplementation("io.mockk:mockk-android:1.13.8")
-    androidTestImplementation("com.squareup.okhttp3:mockwebserver:5.3.2")
-    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
+    //androidTestImplementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    androidTestImplementation("androidx.test.ext:junit:1.3.0")
+    androidTestImplementation("androidx.test:core-ktx:1.7.0")
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.13.1")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
+    androidTestImplementation("io.mockk:mockk-android:1.14.13")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:5.5.1")
+    androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 }
 
 secrets {
@@ -593,6 +603,8 @@ secrets {
     ignoreList.add("SENTRY_DSN")
     ignoreList.add("TELEGRAM_API_ID")
     ignoreList.add("TELEGRAM_API_HASH")
+    ignoreList.add("YOUTUBE_DEFAULT_INVIDIOUS_URL")
+    ignoreList.add("YOUTUBE_DEFAULT_SPONSORBLOCK_URL")
 }
 
 fun localSecretValue(name: String): String {
@@ -619,6 +631,7 @@ fun escapeBuildConfigString(value: String): String =
         .replace("\"", "\\\"")
 
 val validateReleaseCloudSecrets = tasks.register("validateReleaseCloudSecrets") {
+    description = "Validate Secrets - Cloud"
     doLast {
         val appAnonKey = localSecretValue("APP_ANON_KEY").ifBlank { localSecretValue("SUPABASE_ANON_KEY") }
         val supabaseUrl = localSecretValue("SUPABASE_URL")
@@ -672,16 +685,22 @@ tasks.configureEach {
 
 // A private release must never be published with a debug key or without its update endpoint.
 val validatePrivateRelease = tasks.register("validatePrivateRelease") {
+    description = "A private release must never be published with a debug key or without its update endpoint."
     doLast {
         val keystorePropertiesFile = rootProject.file("keystore.properties")
-        if (!keystorePropertiesFile.exists()) {
-            logger.warn("keystore.properties not found; skipping private release validation for local build.")
-            return@doLast
+        require(keystorePropertiesFile.isFile) {
+            "Private release requires keystore.properties. Use assembleSideloadDebug for local testing."
         }
-        val config = android.signingConfigs.getByName("release")
+        val appExtension = project.extensions.getByType<ApplicationExtension>()
+        val config = appExtension.signingConfigs.getByName("release")
         require(config.storeFile?.isFile == true && !config.keyAlias.isNullOrBlank() &&
             !config.storePassword.isNullOrBlank() && !config.keyPassword.isNullOrBlank()) {
             "A release signing keystore is required: set keystore.properties. Never ship a debug-signed APK."
+        }
+        val debugConfig = appExtension.signingConfigs.getByName("debug")
+        require(config.storeFile?.canonicalFile != debugConfig.storeFile?.canonicalFile &&
+            !config.keyAlias.orEmpty().equals("androiddebugkey", ignoreCase = true)) {
+            "Refusing the standard Android debug signing configuration for a private release."
         }
         val manifestUrl = localSecretValue("PRIVATE_UPDATE_MANIFEST_URL")
         require(manifestUrl.startsWith("https://") && manifestUrl.endsWith(".json")) {
@@ -734,8 +753,8 @@ dependencies {
     // Sync by hearing: on-device speech recognition (see sherpaOnnxAar above).
     // Sideload only: the Play build has no sync by hearing (see AUDIO_SYNC_AVAILABLE).
     "sideloadImplementation"(files(sherpaOnnxAar).builtBy(downloadSherpaOnnx))
-    ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0")
-    annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0")
+    //ksp("org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0")
+    //annotationProcessor("org.jetbrains.kotlin:kotlin-metadata-jvm:2.3.0")
 
     // Plugin system dependencies (Sideload flavor only)
     add("sideloadImplementation", files("libs/quickjs-kt-android-1.0.5-arvio.aar"))
