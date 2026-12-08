@@ -152,8 +152,11 @@ android {
             buildConfigField("Boolean", "FEATURE_PLUGINS_ENABLED", "false")
             // The initial Sync by Hearing rollout is limited to sideload builds.
             buildConfigField("Boolean", "AUDIO_SYNC_AVAILABLE", "false")
-            // Searching YouTube from Search is a sideload-only feature (YouTube API policies).
+            // The legacy YouTube API stays disabled for this distribution.
             buildConfigField("Boolean", "YOUTUBE_SEARCH_AVAILABLE", "false")
+            // Explicit opt-in for privately built Play-flavor APKs, not public distribution.
+            buildConfigField("Boolean", "INVIDIOUS_GLOBAL_SEARCH_AVAILABLE",
+                (providers.gradleProperty("privateInvidiousGlobalSearch").orNull == "true").toString())
         }
         create("sideload") {
             dimension = "distribution"
@@ -168,6 +171,7 @@ android {
             buildConfigField("Boolean", "FEATURE_PLUGINS_ENABLED", "true")
             buildConfigField("Boolean", "AUDIO_SYNC_AVAILABLE", "true")
             buildConfigField("Boolean", "YOUTUBE_SEARCH_AVAILABLE", "true")
+            buildConfigField("Boolean", "INVIDIOUS_GLOBAL_SEARCH_AVAILABLE", "true")
         }
     }
 

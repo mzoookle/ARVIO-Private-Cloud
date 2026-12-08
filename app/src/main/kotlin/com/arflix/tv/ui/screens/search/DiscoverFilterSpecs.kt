@@ -94,9 +94,12 @@ internal fun SortOption.localizedLabel(): String = stringResource(
 internal fun discoverChips(
     state: SearchUiState,
     certifications: List<String>,
-    actions: DiscoverFilterActions
+    actions: DiscoverFilterActions,
+    showYoutube: Boolean = false,
+    onSelectYoutube: () -> Unit = {},
 ): List<DiscoverChip> = buildList {
-    add(typeChip(state, actions))
+    add(typeChip(state, actions, showYoutube, onSelectYoutube))
+    if (showYoutube && (state.youtubeOnly || state.query.isNotEmpty())) return@buildList
     add(genreChip(state, actions))
     add(sortChip(state, actions))
     add(ratingChip(state, actions))
@@ -111,22 +114,26 @@ internal fun discoverChips(
 private val TYPES = listOf(DiscoverType.MOVIES, DiscoverType.TV_SHOWS, DiscoverType.ANIME)
 
 @Composable
-private fun typeChip(state: SearchUiState, actions: DiscoverFilterActions): DiscoverChip {
-    val current = TYPES.indexOf(state.selectedType).coerceAtLeast(0)
+private fun typeChip(state: SearchUiState, actions: DiscoverFilterActions, showYoutube: Boolean,
+                     onSelectYoutube: () -> Unit): DiscoverChip {
+    val labels = TYPES.map { typeLabel(it) } + if (showYoutube) listOf("YT") else emptyList()
+    val current = if (showYoutube && state.youtubeOnly) TYPES.size else TYPES.indexOf(state.selectedType).coerceAtLeast(0)
+    val select: (Int) -> Unit = { index ->
+        if (index in TYPES.indices) actions.onSelectType(TYPES[index])
+        else if (showYoutube && index == TYPES.size) onSelectYoutube()
+    }
     return DiscoverChip(
         id = DiscoverFilterId.TYPE,
         key = "type",
-        label = typeLabel(state.selectedType),
+        label = if (showYoutube && state.youtubeOnly) stringResource(R.string.youtube_title) else labels[current],
         hasPanel = false,
         // The type is always set, so it is never the white "a filter is on" chip — that colour
         // has to keep meaning "this narrows the list", or the row stops saying anything.
         isSet = false,
-        segments = TYPES.map { typeLabel(it) },
+        segments = labels,
         selectedSegment = current,
-        onActivate = { actions.onSelectType(TYPES[(current + 1) % TYPES.size]) },
-        onSelectSegment = { index ->
-            if (index in TYPES.indices) actions.onSelectType(TYPES[index])
-        }
+        onActivate = { select((current + 1) % labels.size) },
+        onSelectSegment = select
     )
 }
 

@@ -24,7 +24,7 @@ private const val YOUTUBE_SEARCH_ACTION_ID = Int.MIN_VALUE
 
 internal fun MediaItem.isYouTubeSearchAction(): Boolean = id == YOUTUBE_SEARCH_ACTION_ID
 
-internal fun MediaItem.isYouTubeVideo(): Boolean = addonNativeAddonId == YouTubeCollection.ADDON_ID
+internal fun MediaItem.isYouTubeVideo(): Boolean = addonNativeAddonId == YouTubeCollection.ADDON_ID || isInvidiousSearchVideo()
 
 /**
  * The row for [state], or null when there is none: Play builds, no query, AI searches, and while

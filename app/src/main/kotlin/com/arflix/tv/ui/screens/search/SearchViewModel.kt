@@ -15,6 +15,8 @@ import com.arflix.tv.data.repository.PersonMediaSearchResult
 import com.arflix.tv.data.repository.RecentSearchRepository
 import com.arflix.tv.data.repository.TraktRepository
 import com.arflix.tv.util.ContentRating
+import com.arflix.tv.youtube.InvidiousYoutubeProvider
+import com.arflix.tv.youtube.YoutubeVideo
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
@@ -149,7 +151,8 @@ data class SearchUiState(
     val aiResults: List<MediaItem> = EMPTY_MEDIA_ITEMS,
     val isAiSearch: Boolean = false,
     /** The YouTube row of the current query; it only searches when its button is pressed. */
-    val youTube: YouTubeSearch = YouTubeSearch()
+    val youTube: YouTubeSearch = YouTubeSearch(),
+    val youtubeOnly: Boolean = false
 ) {
     /**
      * The default view keeps its themed browse rows. A non-default sort opens the grid so the
@@ -166,7 +169,9 @@ enum class YouTubeSearchStatus { IDLE, LOADING, LOADED, FAILED }
 data class YouTubeSearch(
     val query: String = "",
     val status: YouTubeSearchStatus = YouTubeSearchStatus.IDLE,
-    val videos: List<MediaItem> = EMPTY_MEDIA_ITEMS
+    val videos: List<MediaItem> = EMPTY_MEDIA_ITEMS,
+    val route: SearchYoutubeRoute? = null,
+    val invidiousVideos: List<YoutubeVideo> = emptyList(),
 )
 
 @HiltViewModel
@@ -178,8 +183,10 @@ class SearchViewModel @Inject constructor(
     private val youTubeSearchApi: YouTubeSearchApi = YouTubeSearchApi()
 ) : ViewModel() {
 
-    /** False in Play builds: the YouTube button never shows there. */
+    /** Distribution gate for the legacy YouTube API, including YouTube Kids. */
     val youTubeSearchAvailable: Boolean = BuildConfig.YOUTUBE_SEARCH_AVAILABLE
+    /** Independent opt-in for configured Invidious search and its native player. */
+    val invidiousSearchAvailable: Boolean = BuildConfig.INVIDIOUS_GLOBAL_SEARCH_AVAILABLE
     private var youTubeJob: Job? = null
 
     /**
@@ -187,31 +194,87 @@ class SearchViewModel @Inject constructor(
      * anything, and only because the viewer pressed the button. A kids profile searches
      * YouTube Kids at the tier of its age level instead.
      */
-    fun searchYouTube() {
-        if (!youTubeSearchAvailable) return
+    fun searchYouTube(route: SearchYoutubeRoute = SearchYoutubeRoute(null, kidsContentFilter.state.value.level, null)) {
+        if (!route.canSearchYoutube(youTubeSearchAvailable, invidiousSearchAvailable)) return
+        // Never run unrestricted Invidious while the active kids filter is being updated.
+        if (route.origin != null && (route.profileId == null || route.kidsLevel != null || kidsContentFilter.state.value.isActive)) return
         val query = _uiState.value.query.trim()
         if (query.isEmpty()) return
         val current = _uiState.value.youTube
-        if (current.query == query && current.status == YouTubeSearchStatus.LOADING) return
-        val corpus = kidsContentFilter.state.value.level?.let(YouTubeKidsCorpus::forLevel)
+        if (current.query == query && current.route == route && current.status == YouTubeSearchStatus.LOADING) return
+        val corpus = (route.kidsLevel ?: kidsContentFilter.state.value.level)?.let(YouTubeKidsCorpus::forLevel)
         youTubeJob?.cancel()
-        _uiState.update { it.copy(youTube = YouTubeSearch(query, YouTubeSearchStatus.LOADING)) }
+        _uiState.update { it.copy(youTube = YouTubeSearch(query, YouTubeSearchStatus.LOADING, route = route)) }
         youTubeJob = viewModelScope.launch {
             val result = try {
-                // Kids profiles: YouTube Kids at the profile's tier, never regular YouTube.
-                val videos = com.arflix.tv.data.repository.YouTubeSource.search(
-                    query, corpus, youTubeSearchApi::search
-                )
-                YouTubeSearch(query, YouTubeSearchStatus.LOADED, mediaRepository.youTubeSearchItems(videos))
+                // A non-null origin must never enter the legacy branch, even during an age-policy transition.
+                if (route.origin != null) {
+                    check(corpus == null && invidiousSearchAvailable)
+                    val provider = InvidiousYoutubeProvider(route.origin)
+                    val videos = provider.search(query).take(30)
+                    YouTubeSearch(query, YouTubeSearchStatus.LOADED, invidiousSearchCards(provider, videos), route, videos)
+                } else {
+                    check(youTubeSearchAvailable)
+                    // Kids profiles retain the existing age-filtered YouTube Kids corpus.
+                    val videos = com.arflix.tv.data.repository.YouTubeSource.search(
+                        query, corpus, youTubeSearchApi::search
+                    )
+                    YouTubeSearch(query, YouTubeSearchStatus.LOADED, mediaRepository.youTubeSearchItems(videos), route)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                android.util.Log.w("SearchViewModel", "YouTube search failed: ${e.message}")
-                YouTubeSearch(query, YouTubeSearchStatus.FAILED)
+                // Do not log private instance URLs or fall back to the legacy API on failure.
+                android.util.Log.w("SearchViewModel", "YouTube search failed (${e.javaClass.simpleName})")
+                YouTubeSearch(query, YouTubeSearchStatus.FAILED, route = route)
             }
-            // A query typed meanwhile has its own (still unpressed) button.
-            _uiState.update { if (it.query.trim() == query) it.copy(youTube = result) else it }
+            // Discard a cancelled request even when the next query/profile is identical.
+            ensureActive()
+            _uiState.update { if (it.query.trim() == query && it.youTube.route == route) it.copy(youTube = result) else it }
+            if (_uiState.value.youtubeOnly && _uiState.value.youTube == result && result.videos.isNotEmpty()) {
+                savePendingRecentSearch(query)
+            }
         }
+    }
+
+    private var youtubeOnlyRoute: SearchYoutubeRoute? = null
+
+    /** YouTube-only search is separate from the TMDB discovery types. */
+    fun selectYouTubeOnly(route: SearchYoutubeRoute) {
+        if (!route.canEnterYoutubeOnly(youTubeSearchAvailable, invidiousSearchAvailable)) return
+        if (route.origin != null && kidsContentFilter.state.value.isActive) return
+        if (_uiState.value.youtubeOnly && youtubeOnlyRoute == route) return
+        searchJob?.cancel()
+        activeSearchQuery = null
+        filterDebounceJob?.cancel()
+        discoverJob?.cancel()
+        cancelGridLoad()
+        youTubeJob?.cancel()
+        youtubeOnlyRoute = route
+        _uiState.update { it.copy(youtubeOnly = true, youTube = YouTubeSearch(),
+            isLoading = false, isDiscoverLoading = false, isGridLoading = false, isGridLoadingMore = false,
+            error = null, isAiSearch = false, aiInterpretation = null, aiResults = EMPTY_MEDIA_ITEMS,
+            results = EMPTY_MEDIA_ITEMS, movieResults = EMPTY_MEDIA_ITEMS, tvResults = EMPTY_MEDIA_ITEMS,
+            personResults = EMPTY_CATEGORIES, cardLogoUrls = EMPTY_LOGO_URLS) }
+        search()
+    }
+
+    /** Changing profile or provider invalidates pending and completed results of the old route. */
+    fun reconcileYouTubeRoute(route: SearchYoutubeRoute) {
+        if (_uiState.value.youtubeOnly && youtubeOnlyRoute != route) {
+            // Do not carry an adult's unrestricted search into a different profile.
+            val oldRoute = youtubeOnlyRoute
+            if (oldRoute?.profileId != route.profileId || oldRoute?.kidsLevel != route.kidsLevel ||
+                !route.canEnterYoutubeOnly(youTubeSearchAvailable, invidiousSearchAvailable)) {
+                selectType(_uiState.value.selectedType)
+            } else {
+                selectYouTubeOnly(route)
+            }
+        }
+        val previous = _uiState.value.youTube.route ?: return
+        if (previous == route) return
+        youTubeJob?.cancel()
+        _uiState.update { if (it.youTube.route == previous) it.copy(youTube = YouTubeSearch()) else it }
     }
 
     private fun resetYouTubeFor(query: String) {
@@ -747,22 +810,33 @@ class SearchViewModel @Inject constructor(
     }
 
     private fun startDiscoverLoad() {
+        if (_uiState.value.youtubeOnly) return
         if (_uiState.value.hasDiscoverFilters) loadDiscoverGrid() else loadDiscoverRows()
     }
 
     fun selectType(type: DiscoverType) {
         val state = _uiState.value
-        if (state.selectedType == type) return
+        if (state.selectedType == type && !state.youtubeOnly) return
+        if (state.youtubeOnly) {
+            youTubeJob?.cancel()
+            searchJob?.cancel()
+            activeSearchQuery = null
+            youtubeOnlyRoute = null
+        }
         // Genre ids differ per media type (movie "Action" 28 vs. series "Action & Adventure"
         // 10759). Until now the type switch dropped the genre outright; it is remapped instead,
         // and only a genre with no counterpart at all is let go (FUND C in the file).
         _uiState.value = state.copy(
             selectedType = type,
+            youtubeOnly = false,
+            youTube = if (state.youtubeOnly) YouTubeSearch() else state.youTube,
             selectedGenres = remapGenresForType(state.selectedGenres, type),
             // TMDB can only filter certifications for movies, so this cannot survive the switch.
             certification = if (supportsCertification(type)) state.certification else null
         )
-        applyDiscoverSelection()
+        if (state.query.isNotBlank()) {
+            if (state.youtubeOnly) search()
+        } else applyDiscoverSelection()
     }
 
     /** Adds or removes one genre — tapping a set genre again is how it is cleared. */
@@ -883,7 +957,7 @@ class SearchViewModel @Inject constructor(
         filterDebounceJob?.cancel()
         discoverJob?.cancel()
         cancelGridLoad()
-        _uiState.update { it.copy(isLoading = true, isDiscoverLoading = false,
+        _uiState.update { it.copy(isLoading = !it.youtubeOnly, isDiscoverLoading = false,
             isGridLoading = false, isGridLoadingMore = false, error = null, results = EMPTY_MEDIA_ITEMS,
             movieResults = EMPTY_MEDIA_ITEMS, tvResults = EMPTY_MEDIA_ITEMS,
             personResults = EMPTY_CATEGORIES, cardLogoUrls = EMPTY_LOGO_URLS) }
@@ -892,6 +966,14 @@ class SearchViewModel @Inject constructor(
 
     fun search() {
         val query = _uiState.value.query.trim(); if (query.isEmpty()) return
+        if (_uiState.value.youtubeOnly) {
+            val route = youtubeOnlyRoute ?: return
+            val current = _uiState.value.youTube
+            if (current.query != query || current.route != route || current.status != YouTubeSearchStatus.LOADED) {
+                searchYouTube(route)
+            }
+            return
+        }
         if (searchJob?.isActive == true && activeSearchQuery == query && _uiState.value.error == null) return
         val aiQuery = parseSmartQuery(query); if (aiQuery != null) { executeSmartSearch(aiQuery); return }
         searchJob?.cancel()
@@ -1050,8 +1132,11 @@ class SearchViewModel @Inject constructor(
         pendingRecentSearch = query
         // A changed query clears the results (updateQuery), so any on screen are this query's.
         val state = _uiState.value
-        val hasResults = if (state.isAiSearch) state.aiResults.isNotEmpty()
-            else state.results.isNotEmpty() || state.personResults.isNotEmpty()
+        val hasResults = when {
+            state.youtubeOnly -> state.youTube.videos.isNotEmpty()
+            state.isAiSearch -> state.aiResults.isNotEmpty()
+            else -> state.results.isNotEmpty() || state.personResults.isNotEmpty()
+        }
         if (hasResults) savePendingRecentSearch(query)
     }
 
@@ -1078,6 +1163,7 @@ class SearchViewModel @Inject constructor(
 
     fun clearSearch() {
         cancelGridLoad()
+        resetYouTubeFor("")
         searchJob?.cancel()
         activeSearchQuery = null
         peopleNeedingCredits = emptyList()
@@ -1087,6 +1173,7 @@ class SearchViewModel @Inject constructor(
             movieResults = EMPTY_MEDIA_ITEMS, tvResults = EMPTY_MEDIA_ITEMS, personResults = EMPTY_CATEGORIES,
             cardLogoUrls = EMPTY_LOGO_URLS, error = null, isAiSearch = false, aiInterpretation = null, aiResults = EMPTY_MEDIA_ITEMS)
         val state = _uiState.value
+        if (state.youtubeOnly) return
         if (state.hasDiscoverFilters) {
             if (state.discoverGridItems.isEmpty()) loadDiscoverGrid()
         } else if (state.discoverCategories.isEmpty()) {
