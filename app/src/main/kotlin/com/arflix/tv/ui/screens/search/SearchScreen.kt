@@ -181,7 +181,9 @@ fun SearchScreen(
     val searchBarWidth = if (isTouchDevice) configuration.screenWidthDp.dp - 32.dp
         else (configuration.screenWidthDp.dp * 0.48f).coerceIn(460.dp, 680.dp)
 
-    val youtubeRoute = searchYoutubeRoute(currentProfile, kidsFilterState.level, YoutubeNavigation.baseUrl)
+    val youtubeSelection = YoutubeNavigation.selection
+    val youtubeRoute = searchYoutubeRoute(currentProfile, kidsFilterState.level, YoutubeNavigation.baseUrl,
+        directfinSelected = youtubeSelection?.directfinSelected == true)
     LaunchedEffect(youtubeRoute) { viewModel.reconcileYouTubeRoute(youtubeRoute) }
     // Show the category before the account-wide Invidious configuration has loaded.
     // The selected mode still requires a valid provider or the existing kids corpus.

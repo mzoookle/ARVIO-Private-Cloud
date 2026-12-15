@@ -46,7 +46,9 @@ interface YoutubeProvider {
 }
 
 /** Requests go only to the explicitly configured instance. Never forwards ARVIO auth. */
-class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
+class InvidiousYoutubeProvider private constructor(origin: String, private val directfin: DirectfinYoutubeConnection?) : YoutubeProvider {
+    constructor(origin: String) : this(origin, null)
+    internal constructor(connection: DirectfinYoutubeConnection) : this(connection.origin, connection)
     private val base = requireNotNull(normalizeYoutubeOrigin(origin))
     private val searches = YoutubeMetadataCache<List<YoutubeVideo>>()
     private val detailCache = YoutubeMetadataCache<YoutubeDetails>()
@@ -62,19 +64,21 @@ class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
         val url = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
             .addPathSegments("api/v1/search").addQueryParameter("q", term)
             .addQueryParameter("type", "video").addQueryParameter("page", page.coerceIn(1, 100).toString()).build()
-        return searches.read(url.toString(), 60_000L) { parseYoutubeSearch(fetchJson(url)) }
+        return searches.read(url.toString(), 60_000L) {
+            parseYoutubeSearch(fetchJson(url)).filter { directfin == null || !directfinLocalVideo(it.id) }
+        }
     }
 
     override suspend fun details(video: YoutubeVideo): YoutubeDetails {
         val url = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
-            .addPathSegments("api/v1/videos").addPathSegment(checkedId(video.id))
-            .addQueryParameter("local", "false").build()
+            .addPathSegments("api/v1/videos").addPathSegment(checkedVideoId(video.id))
+            .addQueryParameter("local", if (directfin != null) "true" else "false").build()
         return detailCache.read(url.toString(), 120_000L) { parseYoutubeDetails(fetchJson(url), video.copy(resume = null)) }
     }
 
     override suspend fun comments(video: YoutubeVideo, newest: Boolean, continuation: String?): YoutubeCommentPage {
         val builder = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
-            .addPathSegments("api/v1/comments").addPathSegment(checkedId(video.id))
+            .addPathSegments("api/v1/comments").addPathSegment(checkedVideoId(video.id))
             .addQueryParameter("source", "youtube").addQueryParameter("format", "json")
             .addQueryParameter("sort_by", if (newest) "new" else "top")
         if (!continuation.isNullOrBlank()) {
@@ -85,43 +89,77 @@ class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
     }
 
     override suspend fun channelVideos(channelId: String, continuation: String?): YoutubeChannelPage {
-        require(youtubeChannelId.matches(channelId))
+        require(youtubeChannelId.matches(channelId) && (directfin == null || !directfinLocalChannel(channelId)))
         val builder = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
             .addPathSegments("api/v1/channels").addPathSegment(channelId).addPathSegment("videos")
         if (!continuation.isNullOrBlank()) builder.addQueryParameter("continuation", continuation)
         val url = builder.build()
-        return if (!continuation.isNullOrBlank()) parseYoutubeChannelPage(fetchJson(url))
-        else channels.read(url.toString(), 90_000L) { parseYoutubeChannelPage(fetchJson(url)) }
+        suspend fun readPage(): YoutubeChannelPage {
+            val page = parseYoutubeChannelPage(fetchJson(url))
+            return if (directfin == null) page else page.copy(videos = page.videos.filterNot { directfinLocalVideo(it.id) })
+        }
+        return if (!continuation.isNullOrBlank()) readPage()
+        else channels.read(url.toString(), 90_000L) { readPage() }
     }
 
     override suspend fun playback(video: YoutubeVideo): YoutubePlayback = playback(video, YoutubeDecodeCapabilities.BASELINE)
 
     override suspend fun playback(video: YoutubeVideo, capabilities: YoutubeDecodeCapabilities): YoutubePlayback {
         val url = requireNotNull(base.toHttpUrlOrNull()).newBuilder()
-            .addPathSegments("api/v1/videos").addPathSegment(checkedId(video.id))
-            .addQueryParameter("local", "false").build()
-        return parseYoutubePlayback(fetchJson(url), video.id, capabilities, base)
+            .addPathSegments("api/v1/videos").addPathSegment(checkedVideoId(video.id))
+            .addQueryParameter("local", if (directfin != null) "true" else "false").build()
+        val json = fetchJson(url)
+        return try {
+            parseYoutubePlayback(json, video.id, capabilities, base, directfin?.origin).also { plan ->
+                logDirectfin("Playback plan: candidates=${plan.candidates.size}; qualities=${plan.qualities}; split=${plan.primary.audioUrl != null}")
+            }
+        } catch (e: Exception) {
+            logDirectfin("Playback plan rejected: ${e.javaClass.simpleName}")
+            throw e
+        }
+    }
+
+    // Only controlled labels, numeric statuses and counts; never log URLs, tokens or response text.
+    private fun logDirectfin(message: String) {
+        if (directfin != null) runCatching { android.util.Log.i("ArvioDirectfinYoutube", message) }
     }
 
     private suspend fun fetchJson(url: HttpUrl): String = suspendCancellableCoroutine { continuation ->
-            val call = http.newCall(Request.Builder().url(url).header("Accept", "application/json").build())
+            val stage = when (url.pathSegments.getOrNull(2)) {
+                "videos" -> "video metadata"
+                "search" -> "search"
+                "comments" -> "comments"
+                "channels" -> "channels"
+                else -> "metadata"
+            }
+            val limit = (if (directfin != null) 4L else 2L) * 1024 * 1024
+            logDirectfin("Request: $stage")
+            val request = directfin?.metadataRequest(url) ?: Request.Builder().url(url).header("Accept", "application/json").build()
+            val call = http.newCall(request)
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
+                    logDirectfin("Request failed: $stage; type=${e.javaClass.simpleName}")
                     if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach the Invidious instance"))
                 }
                 override fun onResponse(call: Call, response: Response) {
                     try {
                         val result = response.use {
+                            logDirectfin("Response: $stage; HTTP ${it.code}")
                             if (!it.isSuccessful) throw IOException("Invidious returned HTTP ${it.code}")
                             val body = it.body ?: throw IOException("Empty Invidious response")
                             // Limit JSON reads, including chunked bodies.
                             val source = body.source()
-                            if (source.request(2L * 1024 * 1024 + 1)) throw IOException("Invidious response too large")
+                            if (source.request(limit + 1)) {
+                                logDirectfin("Response too large: $stage; limit=$limit")
+                                throw IOException("Invidious response too large")
+                            }
+                            logDirectfin("Response body: $stage; bytes=${source.buffer.size}")
                             source.readUtf8()
                         }
                         if (continuation.isActive) continuation.resume(result)
                     } catch (e: Exception) {
+                        logDirectfin("Response rejected: $stage; type=${e.javaClass.simpleName}")
                         if (continuation.isActive) continuation.resumeWithException(e)
                     }
                 }
@@ -129,7 +167,11 @@ class InvidiousYoutubeProvider(origin: String) : YoutubeProvider {
     }
 
     override fun thumbnail(video: YoutubeVideo): String = "$base/vi/${checkedId(video.id)}/mqdefault.jpg"
-    override fun watchUrl(video: YoutubeVideo): String = "$base/watch?v=${checkedId(video.id)}"
+    override fun watchUrl(video: YoutubeVideo): String = if (directfin == null) "$base/watch?v=${checkedId(video.id)}" else youtubeExternalUrl(video)
+
+    private fun checkedVideoId(id: String): String = checkedId(id).also {
+        require(directfin == null || !directfinLocalVideo(it))
+    }
 }
 
 private fun checkedId(id: String): String = id.also { require(youtubeVideoId.matches(it)) }

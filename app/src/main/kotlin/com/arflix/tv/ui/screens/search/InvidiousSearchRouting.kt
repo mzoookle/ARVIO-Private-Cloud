@@ -8,30 +8,31 @@ import com.arflix.tv.youtube.YoutubeVideo
 import com.arflix.tv.youtube.normalizeYoutubeOrigin
 
 /** Results belong to one profile, age policy and configured provider. */
-data class SearchYoutubeRoute(val profileId: String?, val kidsLevel: KidsAgeLevel?, val origin: String?)
+data class SearchYoutubeRoute(val profileId: String?, val kidsLevel: KidsAgeLevel?, val origin: String?, val directfinPending: Boolean = false)
 
 /** The two providers have independent distribution gates; never enable legacy via Invidious. */
 internal fun SearchYoutubeRoute.canSearchYoutube(legacyAvailable: Boolean, invidiousAvailable: Boolean): Boolean =
-    if (origin != null) invidiousAvailable && profileId != null && kidsLevel == null
+    if (directfinPending) false else if (origin != null) invidiousAvailable && profileId != null && kidsLevel == null
     else legacyAvailable
 
 /** Show the category before the account-wide origin has loaded; kids only use the legacy corpus. */
 internal fun SearchYoutubeRoute.showYoutubeCategory(legacyAvailable: Boolean, invidiousAvailable: Boolean): Boolean =
-    if (kidsLevel != null) legacyAvailable else invidiousAvailable
+    if (directfinPending) false else if (kidsLevel != null) legacyAvailable else invidiousAvailable
 
 /** Adults require configured Invidious; kids require the existing, age-filtered route. */
 internal fun SearchYoutubeRoute.canEnterYoutubeOnly(legacyAvailable: Boolean, invidiousAvailable: Boolean): Boolean =
-    profileId != null && if (kidsLevel != null) origin == null && legacyAvailable
+    !directfinPending && profileId != null && if (kidsLevel != null) origin == null && legacyAvailable
     else origin != null && invidiousAvailable
 
-internal fun searchYoutubeRoute(profile: Profile?, activeKidsLevel: KidsAgeLevel?, configuredOrigin: String): SearchYoutubeRoute {
+internal fun searchYoutubeRoute(profile: Profile?, activeKidsLevel: KidsAgeLevel?, configuredOrigin: String, directfinSelected: Boolean = false): SearchYoutubeRoute {
     // The unrestricted Invidious API must never replace YouTube Kids search.
     // Treat either source of age policy as restrictive during a profile transition.
     val kidsLevel = profile?.kidsLevel ?: activeKidsLevel
-    val origin = if (profile != null && !profile.isKidsProfile && kidsLevel == null) {
+    val directfinPending = directfinSelected && kidsLevel == null
+    val origin = if (profile != null && !profile.isKidsProfile && kidsLevel == null && !directfinPending) {
         normalizeYoutubeOrigin(configuredOrigin)
     } else null
-    return SearchYoutubeRoute(profile?.id, kidsLevel, origin)
+    return SearchYoutubeRoute(profile?.id, kidsLevel, origin, directfinPending)
 }
 
 private const val INVIDIOUS_SEARCH_ADDON_ID = "arvio_invidious_search"

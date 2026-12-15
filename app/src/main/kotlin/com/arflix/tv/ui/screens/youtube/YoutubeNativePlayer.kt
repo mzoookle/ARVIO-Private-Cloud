@@ -418,10 +418,10 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
         // Media responses can be large and long-lived. No JSON call timeout, no ARVIO auth,
         // cookies or unrestricted redirects. Only validated HTTPS CDN redirects are allowed.
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-            .addInterceptor(YoutubeMediaRedirectInterceptor(stream.isLive))
+            .addInterceptor(YoutubeMediaRedirectInterceptor(stream.isLive, stream.proxyOrigin))
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         val httpFactory = OkHttpDataSource.Factory(client)
-        val factory = DefaultMediaSourceFactory(if (stream.isLive) httpFactory else YoutubeDirectDataSourceFactory(httpFactory, stream))
+        val factory = DefaultMediaSourceFactory(if (stream.isLive || stream.proxyOrigin != null) httpFactory else YoutubeDirectDataSourceFactory(httpFactory, stream))
         android.util.Log.d("ArvioInvidious", "Native source: ${stream.height}p; codec=${stream.videoCodec.substringBefore('.')}; hdr=${stream.hdr}; live=${stream.isLive}; separateAudio=${stream.audioUrl != null}")
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)

@@ -12,15 +12,21 @@ private fun JsonObject.objects(key: String): List<JsonObject> = get(key)
     ?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { it.takeIf { it.isJsonObject }?.asJsonObject }.orEmpty()
 
 internal fun parseYoutubePlayback(json: String, expectedId: String,
-    capabilities: YoutubeDecodeCapabilities = YoutubeDecodeCapabilities.BASELINE, instanceOrigin: String? = null): YoutubePlayback {
+    capabilities: YoutubeDecodeCapabilities = YoutubeDecodeCapabilities.BASELINE, instanceOrigin: String? = null,
+    directfinOrigin: String? = null): YoutubePlayback {
     val root = runCatching { JsonParser.parseString(json).asJsonObject }.getOrElse {
         throw IOException("Invalid Invidious video response")
     }
     if (root.string("videoId") != expectedId || root.has("error")) throw IOException("Video unavailable from Invidious")
     if (root.flag("isUpcoming")) throw IOException("Upcoming video: use external playback")
-    if (root.flag("liveNow")) return youtubeLiveStream(root.string("hlsUrl"), instanceOrigin)
+    if (root.flag("liveNow")) {
+        if (directfinOrigin != null) throw IOException("Directfin does not support live playback")
+        return youtubeLiveStream(root.string("hlsUrl"), instanceOrigin)
+    }
 
-    fun url(obj: JsonObject) = obj.string("url")?.let { directYoutubeMediaUrl(it) }
+    fun url(obj: JsonObject) = obj.string("url")?.let {
+        if (directfinOrigin == null) directYoutubeMediaUrl(it) else directfinYoutubeMediaUrl(it, directfinOrigin)
+    }
     fun size(obj: JsonObject): Long? = obj.get("clen")?.let {
         runCatching { it.asLong }.getOrNull()?.takeIf { bytes -> bytes > 0 }
     }
@@ -77,7 +83,7 @@ internal fun parseYoutubePlayback(json: String, expectedId: String,
         val v = videoFormat(obj) ?: return@mapNotNull null
         val a = codec(obj, false) ?: return@mapNotNull null
         val u = url(obj) ?: return@mapNotNull null
-        YoutubeStream(u, height = v.height, videoBytes = size(obj), videoCodec = v.codec, audioCodec = a, hdr = v.hdr)
+        YoutubeStream(u, height = v.height, videoBytes = size(obj), videoCodec = v.codec, audioCodec = a, hdr = v.hdr, proxyOrigin = directfinOrigin)
     }
     val adaptive = root.objects("adaptiveFormats")
     val audioOptions = adaptive.mapNotNull { obj ->
@@ -90,8 +96,10 @@ internal fun parseYoutubePlayback(json: String, expectedId: String,
         val u = url(obj) ?: return@flatMap emptyList()
         if (v.height == 0) return@flatMap emptyList()
         audioOptions.map { (a, codec, audioUrl) ->
-            YoutubeStream(u, audioUrl, v.height, size(obj), size(a), v.codec, codec, v.hdr)
+            YoutubeStream(u, audioUrl, v.height, size(obj), size(a), v.codec, codec, v.hdr, proxyOrigin = directfinOrigin)
         }
     }
-    return chooseYoutubeCandidates(combinedOptions + splitOptions)
+    val candidates = combinedOptions + splitOptions
+    if (directfinOrigin != null && candidates.isEmpty()) throw IOException("No compatible Directfin proxy stream returned")
+    return chooseYoutubeCandidates(candidates)
 }

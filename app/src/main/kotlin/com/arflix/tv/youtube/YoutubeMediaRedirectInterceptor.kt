@@ -6,13 +6,21 @@ import okhttp3.Response
 import java.io.IOException
 
 /** Application interceptor: automatic OkHttp redirects remain disabled. */
-internal class YoutubeMediaRedirectInterceptor(private val live: Boolean = false) : Interceptor {
-    private fun validate(url: String) = if (live) directYoutubeLiveUrl(url) else directYoutubeMediaUrl(url)
+internal class YoutubeMediaRedirectInterceptor(private val live: Boolean = false, private val proxyOrigin: String? = null) : Interceptor {
+    private fun validate(url: String) = when {
+        proxyOrigin != null -> directfinYoutubeMediaUrl(url, proxyOrigin)
+        live -> directYoutubeLiveUrl(url)
+        else -> directYoutubeMediaUrl(url)
+    }
     override fun intercept(chain: Interceptor.Chain): Response {
         var request = chain.request()
         if (request.method !in setOf("GET", "HEAD") || validate(request.url.toString()) == null) {
             throw IOException("Invalid YouTube media request")
         }
+        // Directfin media grants already authorize playback. Never follow redirects or attach a reusable key.
+        if (proxyOrigin != null) return chain.proceed(request.newBuilder()
+            .removeHeader("X-Directfin-API-Key").removeHeader("Authorization").removeHeader("Cookie")
+            .removeHeader("Proxy-Authorization").removeHeader("Host").build())
         val visited = mutableSetOf(request.url)
         var followed = 0
         while (true) {

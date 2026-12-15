@@ -61,9 +61,11 @@ private enum class YoutubeSection { SEARCH, FEED, SUBSCRIPTIONS, HISTORY, PLAYLI
 
 @Composable
 fun YoutubeScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarItem?) -> Unit, onBack: () -> Unit) {
-    // Reset all in-memory state and cancel requests when the active profile changes.
-    if (!currentProfile.canOpenYoutube) return
-    key(currentProfile.id, YoutubeNavigation.baseUrl) {
+    // Never reuse another profile's connection during a navigation transition.
+    val selection = YoutubeNavigation.selection
+    if (!currentProfile.canOpenYoutube || selection == null || selection.profileId != currentProfile.id ||
+        (currentProfile.isKidsProfile && selection.directfinSelected)) return
+    key(currentProfile.id, selection) {
         YoutubeProfileScreen(touch, currentProfile, onNavigate, onBack)
     }
 }
@@ -117,7 +119,11 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         channel = value; channelVideos = emptyList(); continuation = null; channelError = false
         channelRequest++; section = YoutubeSection.CHANNEL
     }
-    val provider = remember(base) { normalizeYoutubeOrigin(base)?.let(::InvidiousYoutubeProvider) }
+    val selection = YoutubeNavigation.selection
+    val provider = remember(base, selection) {
+        if (selection?.directfinSelected == true) selection.directfin?.let { InvidiousYoutubeProvider(it) }
+        else normalizeYoutubeOrigin(base)?.let(::InvidiousYoutubeProvider)
+    }
     val subscriptions = library?.subscriptions.orEmpty()
     var feed by remember(provider, subscriptions) { mutableStateOf(YoutubeFeed()) }
     var feedLoading by remember(provider, subscriptions) { mutableStateOf(false) }
@@ -349,7 +355,10 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                         Column(Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
                             .clip(RoundedCornerShape(8.dp)).border(if (focused) 3.dp else 1.dp, if (focused) accent else Color.DarkGray, RoundedCornerShape(8.dp))
                             .clickable { selectedVideo = video }.padding(5.dp)) {
-                            AsyncImage(model = provider.thumbnail(video), contentDescription = null, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f), contentScale = ContentScale.Crop)
+                            val artworkModifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                            val connection = selection?.directfin
+                            if (connection != null) DirectfinYoutubeThumbnail(connection, video.id, artworkModifier)
+                            else AsyncImage(model = provider.thumbnail(video), contentDescription = null, modifier = artworkModifier, contentScale = ContentScale.Crop)
                             Text(video.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
                             Text(video.author, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val duration = video.durationSeconds
@@ -572,60 +581,123 @@ private fun YoutubeCreatePlaylistDialog(touch: Boolean, accent: Color, existingN
 /** Adult-only instance setup, hosted by AppNavigation, not by the optional YouTube tab. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun YoutubeSetupDialog(touch: Boolean, onDismiss: () -> Unit) {
+fun YoutubeSetupDialog(touch: Boolean, onDismiss: () -> Unit, profileId: String? = YoutubeNavigation.selection?.profileId) {
+    val selection = YoutubeNavigation.selection ?: return
+    if (profileId == null || selection.profileId != profileId || KidsNavigation.isKidsProfile) return
+    key(profileId) { YoutubeConnectionDialog(touch, profileId, selection, onDismiss) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YoutubeConnectionDialog(touch: Boolean, profileId: String, selection: YoutubeDeviceSelection, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val keyboard = LocalSoftwareKeyboardController.current
     val accent = resolveAccentColor(fallback = Color.White)
-    val base = YoutubeNavigation.baseUrl
-    var input by rememberSaveable { mutableStateOf(base) }
-    var inputEdited by rememberSaveable { mutableStateOf(false) }
+    var directfinMode by remember { mutableStateOf(selection.directfinSelected) }
+    var input by remember { mutableStateOf(selection.invidiousOrigin) }
+    var directfinUrl by remember { mutableStateOf(selection.directfin?.origin.orEmpty()) }
+    // Never use rememberSaveable, clipboard, URLs, or cloud state for the reusable key.
+    var apiKey by remember { mutableStateOf("") }
+    var edited by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var connected by remember { mutableStateOf(false) }
     val invalidUrl = stringResource(R.string.youtube_invalid_url)
-    val saveFailed = stringResource(R.string.youtube_save_failed)
+    val saveFailed = stringResource(R.string.youtube_connection_save_failed)
+    val invalidDirectfin = stringResource(R.string.youtube_directfin_invalid)
+    val failed = stringResource(R.string.youtube_directfin_connection_failed)
+    val denied = stringResource(R.string.youtube_directfin_denied)
     val firstFocus = remember { FocusRequester() }
-    // A cloud pull may finish while the dialog is open. Never overwrite typed input.
-    LaunchedEffect(base) { if (!inputEdited && !saving) input = base }
-    fun save(value: String) {
-        if (saving) return
+    LaunchedEffect(selection) {
+        if (!edited && !saving) {
+            directfinMode = selection.directfinSelected
+            input = selection.invidiousOrigin
+            directfinUrl = selection.directfin?.origin.orEmpty()
+        }
+    }
+    fun active() = YoutubeNavigation.selection?.profileId == profileId && !KidsNavigation.isKidsProfile
+    fun changed() { edited = true; error = null; connected = false }
+    fun saveStandalone(value: String) {
+        if (saving || !active()) return
         val normalized = if (value.isBlank()) "" else normalizeYoutubeOrigin(value)
         if (normalized == null) { error = invalidUrl; return }
-        saving = true
-        error = null
-        keyboard?.hide()
+        saving = true; error = null; keyboard?.hide()
         scope.launch {
             try {
                 saveYoutubeInstance(context, normalized)
-                onDismiss()
+                clearDirectfinDeviceConnection(context, profileId)
+                if (active()) onDismiss()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = saveFailed }
+            finally { saving = false }
+        }
+    }
+    fun connect(save: Boolean) {
+        if (saving || !active()) return
+        val origin = normalizeYoutubeOrigin(directfinUrl)
+        val typedKey = apiKey.trim()
+        val candidate = if (origin == null) null else if (typedKey.isEmpty()) {
+            selection.directfin?.takeIf { it.origin == origin }
+        } else runCatching { DirectfinYoutubeConnection(origin, typedKey) }.getOrNull()
+        if (candidate == null) { error = invalidDirectfin; return }
+        saving = true; connected = false; error = null; keyboard?.hide()
+        scope.launch {
+            try {
+                candidate.testConnection()
+                if (!active()) return@launch
+                if (save) {
+                    if (typedKey.isNotEmpty()) saveDirectfinDeviceConnection(context, profileId, candidate.origin, typedKey)
+                    else verifySavedDirectfinDeviceConnection(context, profileId, candidate)
+                    apiKey = ""
+                    onDismiss()
+                } else connected = true
+            } catch (e: CancellationException) { throw e }
+            catch (e: DirectfinConnectionHttpException) { error = if (e.status == 401 || e.status == 403) denied else failed }
+            catch (_: Exception) { error = if (save) saveFailed else failed }
             finally { saving = false }
         }
     }
     YoutubeAlertDialog(
         accent = accent,
         onDismissRequest = { if (!saving) onDismiss() },
-        title = { Text(stringResource(R.string.youtube_setup)) },
+        title = { Text(stringResource(R.string.youtube_settings)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(stringResource(R.string.youtube_setup_hint))
-                YoutubeField(input, { inputEdited = true; input = it; error = null }, stringResource(R.string.youtube_instance_url),
-                    accent, Modifier.focusRequester(firstFocus), ImeAction.Done, touch) {
-                    if (input.isNotBlank()) save(input)
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(stringResource(R.string.youtube_backend))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    YoutubeButton(if (!directfinMode) "✓ Invidious" else "Invidious", accent, enabled = !saving) { changed(); directfinMode = false; apiKey = "" }
+                    YoutubeButton(if (directfinMode) "✓ Directfin" else "Directfin", accent, enabled = !saving) { changed(); directfinMode = true }
                 }
+                if (directfinMode) {
+                    Text(stringResource(R.string.youtube_directfin_hint))
+                    YoutubeField(directfinUrl, { if (!saving) { changed(); directfinUrl = it; apiKey = "" } }, stringResource(R.string.youtube_directfin_url),
+                        accent, Modifier.focusRequester(firstFocus), ImeAction.Next, touch) { }
+                    YoutubeField(apiKey, { if (!saving) { changed(); apiKey = it.take(256) } }, stringResource(R.string.youtube_directfin_key),
+                        accent, Modifier, ImeAction.Done, touch, secret = true) { connect(false) }
+                    if (selection.directfin != null && selection.directfin.origin == normalizeYoutubeOrigin(directfinUrl)) Text(stringResource(R.string.youtube_directfin_key_saved))
+                    YoutubeButton(stringResource(R.string.youtube_directfin_test), accent, enabled = !saving) { connect(false) }
+                } else {
+                    Text(stringResource(R.string.youtube_setup_hint))
+                    YoutubeField(input, { if (!saving) { changed(); input = it } }, stringResource(R.string.youtube_instance_url),
+                        accent, Modifier.focusRequester(firstFocus), ImeAction.Done, touch) { if (input.isNotBlank()) saveStandalone(input) }
+                }
+                if (saving) CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp))
+                if (connected) Text(stringResource(R.string.youtube_directfin_connected), color = accent)
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                LaunchedEffect(touch) {
+                LaunchedEffect(touch, directfinMode) {
                     if (!touch) { withFrameNanos { }; runCatching { firstFocus.requestFocus() } }
                 }
             }
         },
         confirmButton = {
-            YoutubeButton(stringResource(R.string.youtube_save), accent, enabled = !saving && input.isNotBlank()) { save(input) }
+            YoutubeButton(stringResource(R.string.youtube_save), accent, enabled = !saving && (if (directfinMode) directfinUrl.isNotBlank() else input.isNotBlank())) {
+                if (directfinMode) connect(true) else saveStandalone(input)
+            }
         },
         dismissButton = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (base.isNotBlank()) YoutubeButton(stringResource(R.string.youtube_disable), accent, enabled = !saving) { save("") }
+                if (selection.directfinSelected || selection.invidiousOrigin.isNotBlank()) YoutubeButton(stringResource(R.string.youtube_disable), accent, enabled = !saving) { saveStandalone("") }
                 YoutubeButton(stringResource(R.string.youtube_cancel), accent, enabled = !saving, onClick = onDismiss)
             }
         }
@@ -666,7 +738,7 @@ internal fun YoutubeAlertDialog(
 }
 
 @Composable
-private fun YoutubeField(value: String, change: (String) -> Unit, label: String, accent: Color, modifier: Modifier, ime: ImeAction, touch: Boolean, voiceSearch: VoiceSearch? = null, submit: () -> Unit) {
+private fun YoutubeField(value: String, change: (String) -> Unit, label: String, accent: Color, modifier: Modifier, ime: ImeAction, touch: Boolean, voiceSearch: VoiceSearch? = null, secret: Boolean = false, submit: () -> Unit) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val micFocus = remember { FocusRequester() }
@@ -708,7 +780,9 @@ private fun YoutubeField(value: String, change: (String) -> Unit, label: String,
                 }
             }
         } else null,
-        keyboardOptions = KeyboardOptions(imeAction = ime), keyboardActions = KeyboardActions(onDone = { submit() }, onSearch = { submit() }),
+        visualTransformation = if (secret) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(imeAction = ime, keyboardType = if (secret) androidx.compose.ui.text.input.KeyboardType.Password else androidx.compose.ui.text.input.KeyboardType.Text),
+        keyboardActions = KeyboardActions(onDone = { submit() }, onSearch = { submit() }),
         colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = accent, cursorColor = accent, focusedLabelColor = accent, focusedTextColor = Color.White, unfocusedTextColor = Color.White))
 }
 
