@@ -1,0 +1,116 @@
+/** Browser-side Directfin transport. The reusable credential never enters a URL or persistent storage. */
+const keyPattern = /^dfiv\.[a-f0-9]{32}\.[a-f0-9]{64}$/;
+const videoPattern = /^[A-Za-z0-9_-]{11}$/;
+const localPattern = /^df[A-Za-z0-9_-]{8}B$/;
+const grantPattern = /^\?df=[A-Za-z0-9_-]{1,16000}$/;
+const jsonLimit = 2 * 1024 * 1024;
+
+export function normalizeDirectfinOrigin(input: string): string | null {
+  const raw = input.trim();
+  if (!/^https:\/\/[^/?#@\\\s]+\/?$/i.test(raw)) return null;
+  try {
+    const url = new URL(raw);
+    return url.protocol === 'https:' && !url.username && !url.password && url.pathname === '/' && !url.search && !url.hash ? url.origin : null;
+  } catch { return null; }
+}
+export function validDirectfinKey(value: string): boolean { return keyPattern.test(value); }
+export function directfinMediaGrant(value: unknown, origin: string): string | null {
+  if (typeof value !== 'string' || /[\s\\]/.test(value) || !/^https:\/\/[^/?#@]+\/videoplayback\?df=[A-Za-z0-9_-]{1,16000}$/i.test(value)) return null;
+  try {
+    const base = normalizeDirectfinOrigin(origin), url = new URL(value);
+    return base && url.origin === base && url.pathname === '/videoplayback' && grantPattern.test(url.search) && !url.username && !url.password && !url.hash ? value : null;
+  } catch { return null; }
+}
+function checkedVideoId(id: string): string {
+  if (!videoPattern.test(id) || localPattern.test(id)) throw new Error('Invalid remote YouTube video ID');
+  return id;
+}
+function record(value: unknown): Record<string, unknown> {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+}
+export interface DirectfinSearchVideo { id: string; title: string; author: string; }
+export function parseDirectfinSearch(value: unknown): DirectfinSearchVideo[] {
+  if (!Array.isArray(value)) throw new Error('Invalid Directfin search response');
+  const result: DirectfinSearchVideo[] = [], seen = new Set<string>();
+  for (const raw of value) {
+    const row = record(raw), id = row.videoId;
+    if (row.type !== 'video' || typeof id !== 'string' || !videoPattern.test(id) || localPattern.test(id) || seen.has(id) || typeof row.title !== 'string' || !row.title.trim()) continue;
+    seen.add(id); result.push({id, title: row.title.trim().slice(0, 500), author: typeof row.author === 'string' ? row.author.slice(0, 500) : ''});
+    if (result.length >= 100) break;
+  }
+  return result;
+}
+export function countDirectfinMediaGrants(value: unknown, origin: string): { progressive: number; adaptive: number } {
+  const root = record(value);
+  const count = (rows: unknown) => Array.isArray(rows) ? rows.filter(row => directfinMediaGrant(record(row).url, origin) !== null).length : 0;
+  return {progressive: count(root.formatStreams), adaptive: count(root.adaptiveFormats)};
+}
+
+async function boundedBody(response: Response, limit: number): Promise<Uint8Array> {
+  if (Number(response.headers.get('Content-Length')) > limit) { await response.body?.cancel(); throw new Error('Directfin response too large'); }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('Empty Directfin response');
+  let size = 0; const chunks: Uint8Array[] = [];
+  try {
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > limit) { await reader.cancel(); throw new Error('Directfin response too large'); }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const body = new Uint8Array(size); let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
+
+export class DirectfinYoutubeTransport {
+  readonly origin: string;
+  #key: string;
+  #request: typeof fetch;
+  constructor(origin: string, key: string, request: typeof fetch = fetch) {
+    const base = normalizeDirectfinOrigin(origin);
+    if (!base || !validDirectfinKey(key)) throw new Error('Enter a valid HTTPS Directfin origin and personal API key.');
+    this.origin = base; this.#key = key; this.#request = request;
+  }
+  /** Accept only URLs constructed by the methods below, never arbitrary upstream URLs. */
+  async #get(path: string, query: URLSearchParams | undefined, types: readonly string[], limit: number, signal?: AbortSignal) {
+    const url = new URL(path, this.origin);
+    if (url.origin !== this.origin) throw new Error('Invalid Directfin request');
+    if (query) url.search = query.toString();
+    const controller = new AbortController(), abort = () => controller.abort();
+    if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, {once:true});
+    const timer = setTimeout(abort, 15_000);
+    try {
+      const response = await this.#request(url, {method:'GET', signal:controller.signal, credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer', headers:{Accept:types.join(', '), 'X-Directfin-API-Key':this.#key}});
+      if (response.redirected || (response.url && new URL(response.url).origin !== this.origin)) { await response.body?.cancel(); throw new Error('Unexpected Directfin redirect'); }
+      if (!response.ok) { await response.body?.cancel(); throw new Error(`Directfin returned HTTP ${response.status}`); }
+      const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
+      if (!types.includes(type)) { await response.body?.cancel(); throw new Error('Unexpected Directfin response type'); }
+      return {bytes:await boundedBody(response, limit), type};
+    } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
+  }
+  async #json(path: string, query?: URLSearchParams, signal?: AbortSignal, limit = jsonLimit): Promise<unknown> {
+    const {bytes} = await this.#get(path, query, ['application/json'], limit, signal);
+    try { return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes)); }
+    catch { throw new Error('Invalid Directfin JSON'); }
+  }
+  async testConnection(signal?: AbortSignal): Promise<void> {
+    const stats = record(await this.#json('/api/v1/stats', undefined, signal, 64 * 1024));
+    if (record(stats.software).branch !== 'directfin') throw new Error('Not a Directfin YouTube API');
+  }
+  async search(query: string, page = 1, signal?: AbortSignal): Promise<DirectfinSearchVideo[]> {
+    const q = query.trim().slice(0, 200); if (!q) return [];
+    return parseDirectfinSearch(await this.#json('/api/v1/search', new URLSearchParams({q,type:'video',page:String(Math.max(1,Math.min(100,Math.trunc(page)||1)))}), signal));
+  }
+  videoMetadata(id: string, signal?: AbortSignal): Promise<unknown> {
+    return this.#json(`/api/v1/videos/${checkedVideoId(id)}`, new URLSearchParams({local:'true'}), signal);
+  }
+  async thumbnail(id: string, signal?: AbortSignal): Promise<Blob> {
+    const {bytes,type} = await this.#get(`/vi/${checkedVideoId(id)}/mqdefault.jpg`, undefined, ['image/jpeg','image/webp','image/png'], jsonLimit, signal);
+    const buffer = new ArrayBuffer(bytes.byteLength);
+    new Uint8Array(buffer).set(bytes);
+    return new Blob([buffer], {type});
+  }
+}

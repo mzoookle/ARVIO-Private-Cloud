@@ -41,7 +41,8 @@ test('independent config disables hosted memberships, legacy cloud and backend e
   assert.equal(m.hasNetlifyBackendUrl(), false);
   assert.equal(m.hasSupabaseConfig(), false);
   assert.equal(m.hasResolverConfig(), false);
-  assert.equal(m.getAuthPortalUrl(), '/');
+  assert.equal(m.getAuthPortalUrl(), '/portal/');
+  assert.equal(configuration({...ownEnv, NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL: 'https://portal.example/' }).getAuthPortalUrl(), 'https://portal.example/');
 });
 
 test('hosted config keeps the existing membership and cloud checks', () => {
