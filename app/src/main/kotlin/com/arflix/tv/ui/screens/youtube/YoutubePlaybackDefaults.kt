@@ -17,8 +17,22 @@ import androidx.compose.ui.unit.dp
 import com.arflix.tv.R
 
 private val defaultHeights = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)
-internal fun youtubePlaybackPreferences(context: Context): SharedPreferences =
-    context.applicationContext.getSharedPreferences("arvio_youtube_player", Context.MODE_PRIVATE)
+internal fun youtubePlaybackPreferences(context: Context, profileId: String): SharedPreferences {
+    require(profileId.isNotBlank())
+    val app = context.applicationContext
+    // Encode the identifier rather than interpolating an arbitrary profile ID into a filename.
+    val suffix = android.util.Base64.encodeToString(profileId.toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    val scoped = app.getSharedPreferences("arvio_youtube_player_profile_$suffix", Context.MODE_PRIVATE)
+    if (!scoped.getBoolean("profile_migrated_v1", false)) {
+        val legacy = app.getSharedPreferences("arvio_youtube_player", Context.MODE_PRIVATE)
+        scoped.edit().putBoolean("start_fullscreen", legacy.getBoolean("start_fullscreen", false))
+            .putBoolean("show_comments", legacy.getBoolean("show_comments", true))
+            .putInt("default_quality_height", legacy.getInt("default_quality_height", 0))
+            .putBoolean("profile_migrated_v1", true).apply()
+    }
+    return scoped
+}
 
 internal fun readYoutubeDefaultQuality(prefs: SharedPreferences): Int? =
     prefs.getInt("default_quality_height", 0).takeIf { it in defaultHeights }
@@ -29,9 +43,9 @@ internal fun chooseYoutubeDefaultQuality(preferred: Int?, available: Iterable<In
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, allowComments: Boolean = true, onDismiss: () -> Unit) {
+internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, profileId: String, allowComments: Boolean = true, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember(context) { youtubePlaybackPreferences(context) }
+    val prefs = remember(context, profileId) { youtubePlaybackPreferences(context, profileId) }
     var fullscreen by remember { mutableStateOf(prefs.getBoolean("start_fullscreen", false)) }
     var comments by remember { mutableStateOf(prefs.getBoolean("show_comments", true)) }
     var quality by remember { mutableStateOf(readYoutubeDefaultQuality(prefs)) }

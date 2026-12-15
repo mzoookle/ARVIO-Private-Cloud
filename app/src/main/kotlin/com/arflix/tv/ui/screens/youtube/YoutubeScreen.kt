@@ -75,7 +75,9 @@ fun YoutubeScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarI
 private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarItem?) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
     val base = YoutubeNavigation.baseUrl
-    val sponsorOrigin by remember(context.applicationContext) { youtubeSponsorOrigin(context) }.collectAsState(initial = "")
+    val sponsorOrigin by remember(context.applicationContext, currentProfile.id, currentProfile.isKidsProfile) {
+        profileYoutubeSponsorOrigin(context, currentProfile.id.takeUnless { currentProfile.isKidsProfile })
+    }.collectAsState(initial = "")
     // Kids inherit a read-only household category policy; adults retain their own selection.
     val inheritedSponsorCategories = if (currentProfile.isKidsProfile) {
         val categories by remember(context.applicationContext, currentProfile.id) {
@@ -411,7 +413,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.deletePlaylist(id) }; confirmDelete = null } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmDelete = null } }) }
     if (playbackSettingsOpen) {
-        YoutubePlaybackDefaultsDialog(touch, accent, allowComments = !currentProfile.isKidsProfile,
+        YoutubePlaybackDefaultsDialog(touch, accent, profileId = currentProfile.id, allowComments = !currentProfile.isKidsProfile,
             onDismiss = { playbackSettingsOpen = false })
     }
     if (sponsorCategoriesOpen && !currentProfile.isKidsProfile && library != null) {
@@ -427,6 +429,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
             YoutubeNativePlayerDialog(
                 provider = provider,
                 video = video,
+                profileId = currentProfile.id,
                 touch = touch,
                 onClose = { selectedVideo = null },
                 onWatchPage = { selectedVideo = null; open(provider.watchUrl(video), false) },
@@ -445,9 +448,19 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun YoutubeSponsorSetupDialog(touch: Boolean, onDismiss: () -> Unit) {
+    val profileId = YoutubeNavigation.selection?.profileId ?: return
+    if (KidsNavigation.isKidsProfile) return
+    key(profileId) { ProfileYoutubeSponsorSetupDialog(touch, profileId, onDismiss) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ProfileYoutubeSponsorSetupDialog(touch: Boolean, profileId: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val accent = resolveAccentColor(fallback = Color.White)
-    val origin by remember(context.applicationContext) { youtubeSponsorOrigin(context) }.collectAsState(initial = "")
+    val origin by remember(context.applicationContext, profileId) {
+        profileYoutubeSponsorOrigin(context, profileId)
+    }.collectAsState(initial = "")
     var input by rememberSaveable { mutableStateOf("") }
     var edited by rememberSaveable { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -461,7 +474,11 @@ internal fun YoutubeSponsorSetupDialog(touch: Boolean, onDismiss: () -> Unit) {
         if (saving) return
         saving = true; error = false; keyboard?.hide()
         scope.launch {
-            try { saveYoutubeSponsorOrigin(context, value); onDismiss() }
+            try {
+                if (YoutubeNavigation.selection?.profileId != profileId || KidsNavigation.isKidsProfile) return@launch
+                saveProfileYoutubeSponsorOrigin(context, profileId, value)
+                if (YoutubeNavigation.selection?.profileId == profileId && !KidsNavigation.isKidsProfile) onDismiss()
+            }
             catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = true }
             finally { saving = false }
@@ -583,7 +600,7 @@ private fun YoutubeCreatePlaylistDialog(touch: Boolean, accent: Color, existingN
 @Composable
 fun YoutubeSetupDialog(touch: Boolean, onDismiss: () -> Unit, profileId: String? = YoutubeNavigation.selection?.profileId) {
     val selection = YoutubeNavigation.selection ?: return
-    if (profileId == null || selection.profileId != profileId || KidsNavigation.isKidsProfile) return
+    if (profileId == null || selection.profileId != profileId || selection.loading || KidsNavigation.isKidsProfile) return
     key(profileId) { YoutubeConnectionDialog(touch, profileId, selection, onDismiss) }
 }
 
@@ -625,8 +642,7 @@ private fun YoutubeConnectionDialog(touch: Boolean, profileId: String, selection
         saving = true; error = null; keyboard?.hide()
         scope.launch {
             try {
-                saveYoutubeInstance(context, normalized)
-                clearDirectfinDeviceConnection(context, profileId)
+                saveProfileStandaloneYoutube(context, profileId, normalized)
                 if (active()) onDismiss()
             } catch (e: CancellationException) { throw e }
             catch (_: Exception) { error = saveFailed }

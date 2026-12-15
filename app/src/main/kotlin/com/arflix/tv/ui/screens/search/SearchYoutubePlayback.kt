@@ -31,7 +31,7 @@ import com.arflix.tv.youtube.YoutubeVideo
 import com.arflix.tv.youtube.defaultYoutubeSponsorCategories
 import com.arflix.tv.youtube.resumeStartMs
 import com.arflix.tv.youtube.youtubeExternalUrl
-import com.arflix.tv.youtube.youtubeSponsorOrigin
+import com.arflix.tv.youtube.profileYoutubeSponsorOrigin
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 
@@ -53,8 +53,8 @@ internal fun SearchYoutubePlayback(
             emit(YoutubeLibrary())
         }.collect { value = it }
     }
-    val sponsorOrigin by remember(context.applicationContext) {
-        youtubeSponsorOrigin(context).catch { emit("") }
+    val sponsorOrigin by remember(context.applicationContext, profileId, allowComments) {
+        profileYoutubeSponsorOrigin(context, profileId.takeIf { allowComments }).catch { emit("") }
     }.collectAsState(initial = "")
     fun openExternal(url: String, chooser: Boolean) {
         onClose()
@@ -83,6 +83,7 @@ internal fun SearchYoutubePlayback(
         YoutubeNativePlayerDialog(
             provider = provider,
             video = video,
+            profileId = profileId,
             touch = touch,
             onClose = onClose,
             onWatchPage = { openExternal(provider.watchUrl(video), false) },

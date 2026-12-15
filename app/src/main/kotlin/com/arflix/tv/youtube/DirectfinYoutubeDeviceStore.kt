@@ -41,12 +41,25 @@ private fun decryptConnection(profileId: String, raw: String?): DirectfinYoutube
 
 internal fun observeYoutubeDeviceSelection(context: Context, profileId: String?): Flow<YoutubeDeviceSelection> =
     context.applicationContext.settingsDataStore.data.map { prefs ->
-        effectiveYoutubeOrigin(prefs[YoutubeConfigKey]) to profileId?.let { prefs[deviceKey(it)] }
+        val standalone = profileId?.let {
+            profileYoutubeOrigin(prefs[profileYoutubeOriginKey(it)], prefs[YoutubeConfigKey])
+        }.orEmpty()
+        standalone to profileId?.let { prefs[deviceKey(it)] }
     }.distinctUntilChanged().map { (invidious, encrypted) ->
         val connection = profileId?.let { decryptConnection(it, encrypted) }
         Log.i(diagnosticTag, "Restore: profilePresent=${profileId != null} recordPresent=${encrypted != null} credentialReadable=${connection != null} standaloneConfigured=${invidious.isNotEmpty()}")
         YoutubeDeviceSelection(profileId, invidious, encrypted != null, connection)
     }.flowOn(Dispatchers.IO)
+
+/** One transaction: never publish the old standalone origin after removing a Directfin key. */
+internal suspend fun saveProfileStandaloneYoutube(context: Context, profileId: String, origin: String) {
+    require(profileId.isNotBlank())
+    val normalized = requireNotNull(YoutubeInstanceCloud.validated(origin))
+    context.applicationContext.settingsDataStore.edit { prefs ->
+        prefs[profileYoutubeOriginKey(profileId)] = normalized
+        prefs.remove(deviceKey(profileId))
+    }
+}
 
 internal suspend fun saveDirectfinDeviceConnection(context: Context, profileId: String, origin: String, key: String) {
     Log.i(diagnosticTag, "Save: started")

@@ -80,6 +80,7 @@ import java.util.concurrent.TimeUnit
 internal fun YoutubeNativePlayerDialog(
     provider: YoutubeProvider,
     video: YoutubeVideo,
+    profileId: String,
     touch: Boolean,
     onClose: () -> Unit,
     onWatchPage: () -> Unit,
@@ -92,8 +93,8 @@ internal fun YoutubeNativePlayerDialog(
 ) {
     val accent = resolveAccentColor(fallback = Color.White)
     val context = LocalContext.current
-    // Presentation preference is intentionally device-local, independent of Cloud playback state.
-    val playerPreferences = remember(context) { youtubePlaybackPreferences(context) }
+    // Presentation preferences are device-local and independent for each profile.
+    val playerPreferences = remember(context, profileId) { youtubePlaybackPreferences(context, profileId) }
     var startFullscreen by remember(playerPreferences) {
         mutableStateOf(playerPreferences.getBoolean("start_fullscreen", false))
     }
