@@ -12,6 +12,16 @@ test('web-only packaging validates the checked-in dictionaries without reading A
   assert.ok(checked.phrases > 500);
 });
 
+test('YouTube backend product names do not count toward translation coverage', async () => {
+  const { isNeutral, requiredPhrases } = await import('../scripts/translation-sources.mjs');
+  const phrases = requiredPhrases();
+  for (const name of ['Directfin', 'Invidious']) {
+    assert.equal(isNeutral(name), true);
+    assert.ok(!phrases.includes(name), name);
+  }
+  assert.equal(isNeutral('YouTube backend'), false);
+});
+
 test('prebuilt validation rejects missing/stale assets and placeholder loss rather than skipping generation', async (t) => {
   const { validatePrebuiltTranslations } = await import('../scripts/validate-prebuilt-translations.mjs');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'arvio-prebuilt-i18n-'));
