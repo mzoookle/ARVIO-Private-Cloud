@@ -11,11 +11,13 @@ import { directfinCaptions, preferredDirectfinQuality, readDirectfinPlayerDefaul
 import { useSponsorPolicy, saveSponsorCategories } from '@/lib/youtube/sponsorSync';
 import { parseSponsorSegments, SponsorTracker, sponsorCategories, sponsorLabels, type SponsorCategory, type SponsorPolicy } from '@/lib/youtube/sponsor';
 import { YoutubeSponsorTimeline } from './YoutubeSponsorTimeline';
+import { useDirectfinProgress } from './useDirectfinProgress';
+import { DirectfinAccountActions } from './DirectfinAccountActions';
 import './youtube.css';
 import './youtube-web-player.css';
 
 type PlaybackMode = 'dash' | 'progressive';
-/** Static DASH + MP4. No Directfin account-library writes or upstream fallback. */
+/** Static DASH + MP4, with adult-only account progress and no upstream fallback. */
 export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeTransport;video:DirectfinSearchVideo;onClose:()=>void}) {
   const dialog=useRef<HTMLDialogElement>(null), media=useRef<HTMLVideoElement>(null), surface=useRef<HTMLDivElement>(null);
   const {auth,activeProfile,profiles}=useAppPick('auth','activeProfile','profiles');
@@ -52,6 +54,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
     return()=>controller.abort();
   },[client,video.id]);
   const resume=useRef({time:0,play:true});
+  const accountResume=useDirectfinProgress(client,video.id,!!activeProfile&&!kids,media,resume);
   const selectDash=useRef<(id:string)=>void>(()=>{});
   const [attempt,setAttempt]=useState(0),[formats,setFormats]=useState<DirectfinProgressiveFormat[]>([]),[index,setIndex]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [mode,setMode]=useState<PlaybackMode>('dash'),[dashAvailable,setDashAvailable]=useState(false),[dashQualities,setDashQualities]=useState<YoutubeQuality[]>([]),[dashQuality,setDashQuality]=useState('auto'),[status,setStatus]=useState(''),[notice,setNotice]=useState('');
@@ -63,7 +66,8 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
   useEffect(()=>{
     const controller=new AbortController();
     setLoading(true);setFormats([]);setDashAvailable(false);setIndex(0);setError('');setNotice('');
-    void client.videoMetadata(video.id,controller.signal).then(value=>{
+    void client.videoMetadata(video.id,controller.signal).then(async value=>{
+      await accountResume.current;
       if(controller.signal.aborted)return;
       const probe=document.createElement('video');
       const supported=directfinProgressiveFormats(value,video.id,client.origin).filter(row=>probe.canPlayType(row.type)!=='');
@@ -200,6 +204,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
           {captionNotice&&<p className="yt-player-message" role="status">{captionNotice}</p>}{sponsor.error&&<p className="yt-player-message" role="status">{sponsor.error}</p>}{notice&&<p className="yt-player-message" role="status">{notice}</p>}
         </div>}
       </div>
+      {!kids&&<DirectfinAccountActions client={client} video={video}/>}
       {error&&<div role="alert" className="yt-actions"><span>{error}</span><button className="yt-button yt-pill" onClick={retry}>Retry playback</button></div>}
     </div>
   </dialog>;

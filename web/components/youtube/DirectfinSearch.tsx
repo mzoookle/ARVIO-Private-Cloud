@@ -3,15 +3,20 @@ import { useEffect, useRef, useState } from 'react';
 import { Search, Settings } from 'lucide-react';
 import { DirectfinYoutubeTransport, directfinDiagnosticMessage, type DirectfinSearchVideo } from '@/lib/youtube/directfinTransport';
 import { DirectfinPlayer } from './DirectfinPlayer';
+import { DirectfinAccountActions } from './DirectfinAccountActions';
+import { accountHistoryIds,accountVideo,accountVideos,accountPlaylists,accountSubscriptions,accountPageSize,type AccountVideo,type AccountPlaylist,type AccountSubscription } from '@/lib/youtube/directfinAccount';
 import './youtube.css';
 
-/** Directfin search and progressive playback; account APIs are separate. */
+/** Directfin search, playback and adult account library. */
+type LibraryTab = 'History'|'Subscriptions'|'Feed'|'Playlists'|'Watch Later';
 export function DirectfinYoutubeScreen({client,onConfigure,kids}:{client:DirectfinYoutubeTransport|null;onConfigure:()=>void;kids:boolean}) {
   const [draft,setDraft]=useState(''),[query,setQuery]=useState(''),[attempt,setAttempt]=useState(0);
+  const [tab,setTab]=useState<'Search'|LibraryTab>('Search');
   return <section className="screen yt-screen">
     <div className="yt-heading"><h1>YouTube</h1>{!kids&&<button className="yt-button yt-pill" onClick={onConfigure} aria-label="YouTube instance settings"><Settings size={18}/> Settings</button>}</div>
-    <form className="yt-search" onSubmit={e=>{e.preventDefault();setQuery(draft.trim().slice(0,200));setAttempt(n=>n+1);}}><label><Search size={20}/><input aria-label="Search YouTube videos" value={draft} maxLength={200} onChange={e=>setDraft(e.target.value)} placeholder="Search YouTube videos"/></label><button className="yt-button yt-pill" type="submit" disabled={!client||!draft.trim()}>Search</button></form>
-    <DirectfinSearch key={JSON.stringify([query,attempt])} client={client} query={query} onConfigure={kids?undefined:onConfigure}/>
+    {!kids&&client&&<nav className="yt-actions yt-account-tabs" aria-label="YouTube library">{(['Search','History','Subscriptions','Feed','Playlists','Watch Later'] as const).map(t=><button key={t} className="yt-button yt-pill" aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>}
+    {(kids||tab==='Search'||!client)?<><form className="yt-search" onSubmit={e=>{e.preventDefault();setQuery(draft.trim().slice(0,200));setAttempt(n=>n+1);}}><label><Search size={20}/><input aria-label="Search YouTube videos" value={draft} maxLength={200} onChange={e=>setDraft(e.target.value)} placeholder="Search YouTube videos"/></label><button className="yt-button yt-pill" type="submit" disabled={!client||!draft.trim()}>Search</button></form>
+    <DirectfinSearch key={JSON.stringify([query,attempt])} client={client} query={query} onConfigure={kids?undefined:onConfigure}/></>:<DirectfinLibrary key={tab} client={client} tab={tab}/>}
   </section>;
 }
 export function DirectfinSearch({client,query,onConfigure,onRemember}:{client:DirectfinYoutubeTransport|null;query:string;onConfigure?:()=>void;onRemember?:(query:string)=>void}) {
@@ -32,7 +37,6 @@ function DirectfinPage({client,query,page,onPage,onRetry,onRemember}:{client:Dir
     return()=>{clearTimeout(timer);controller.abort();};
   },[client,query,page]);
   return <>
-    <p className="yt-status">Progressive MP4 and adaptive DASH playback are available. Account libraries are not enabled yet.</p>
     {loading&&<p role="status">Loading…</p>}
     {error&&<div role="alert" className="yt-actions"><span>{error}</span><button className="yt-button" onClick={onRetry}>Retry</button></div>}
     {!loading&&!error&&!videos.length&&<p role="status">No videos to display.</p>}
@@ -79,5 +83,54 @@ function DirectfinDetails({client,video,onClose,onPlay}:{client:DirectfinYoutube
     }).catch(error=>{if(!controller.signal.aborted)setError(directfinDiagnosticMessage(error,'Could not load video details.'));}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[client,video.id]);
-  return <dialog ref={dialog} className="yt-dialog" aria-label="Video details" onCancel={e=>{e.preventDefault();onClose();}}><div className="yt-dialog-content"><div className="yt-heading"><h2>{video.title}</h2><button className="yt-button" autoFocus onClick={onClose}>Close</button></div><p>{video.author}</p>{loading&&<p role="status">Loading…</p>}{error&&<p role="alert">{error}</p>}{description&&<div className="yt-description yt-directfin-description" tabIndex={0} aria-label="Video description">{description}</div>}<div className="yt-actions"><button className="yt-button yt-pill" onClick={onPlay}>Play</button></div></div></dialog>;
+  return <dialog ref={dialog} className="yt-dialog" aria-label="Video details" onCancel={e=>{e.preventDefault();onClose();}}><div className="yt-dialog-content"><div className="yt-heading"><h2>{video.title}</h2><button className="yt-button" autoFocus onClick={onClose}>Close</button></div><p>{video.author}</p>{loading&&<p role="status">Loading…</p>}{error&&<p role="alert">{error}</p>}{description&&<div className="yt-description yt-directfin-description" tabIndex={0} aria-label="Video description">{description}</div>}<div className="yt-actions"><button className="yt-button yt-pill" onClick={onPlay}>Play</button></div><DirectfinAccountActions client={client} video={video}/></div></dialog>;
+}
+
+/** Mounted only for an adult profile; all reads/writes are cancelled on scope change. */
+function DirectfinLibrary({client,tab}:{client:DirectfinYoutubeTransport;tab:LibraryTab}) {
+  const [page,setPage]=useState(1),[revision,refresh]=useState(0),[listId,setListId]=useState(''),[title,setTitle]=useState('');
+  const [videos,setVideos]=useState<AccountVideo[]>([]),[lists,setLists]=useState<AccountPlaylist[]>([]),[subs,setSubs]=useState<AccountSubscription[]>([]),[more,setMore]=useState(false);
+  const [loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [selected,setSelected]=useState<AccountVideo|null>(null),[playing,setPlaying]=useState<AccountVideo|null>(null);
+  const life=useRef<AbortController|null>(null);
+  useEffect(()=>{const c=new AbortController();life.current=c;return()=>{c.abort();life.current=null;};},[client,tab]);
+  useEffect(()=>{
+    const c=new AbortController();setLoading(true);setError('');setVideos([]);setLists([]);setSubs([]);setMore(false);
+    void (async()=>{
+      if(tab==='History'){
+        const raw=await client.accountHistory(page,c.signal);const ids=accountHistoryIds(raw);
+        if(c.signal.aborted)return;setMore(Array.isArray(raw)&&raw.length===accountPageSize);
+        // Display every admitted ID immediately, even if metadata is unavailable.
+        setVideos(ids.map(id=>({id,title:id,author:''})));setLoading(false);
+        let next=0;const workers=Array.from({length:Math.min(3,ids.length)},async()=>{while(next<ids.length&&!c.signal.aborted){const id=ids[next++];try{const meta=accountVideo(await client.videoMetadata(id,c.signal));if(meta?.id===id&&!c.signal.aborted)setVideos(v=>v.map(row=>row.id===id?meta:row));}catch{/* A missing video remains removable from history. */}}});await Promise.all(workers);
+      }else if(tab==='Subscriptions'){
+        const rows=accountSubscriptions(await client.accountSubscriptions(c.signal));if(!c.signal.aborted)setSubs(rows);
+      }else if(tab==='Feed'){
+        const raw=await client.accountFeed(page,c.signal),rows=accountVideos(raw);if(!c.signal.aborted){setVideos(rows);const all=(raw as {videos?:unknown[]})?.videos;setMore(Array.isArray(all)&&all.length===accountPageSize);}
+      }else if(tab==='Watch Later'){
+        const rows=accountVideos(await client.accountWatchLater(c.signal));if(!c.signal.aborted)setVideos(rows);
+      }else{
+        const rows=accountPlaylists(await client.accountPlaylists(c.signal));if(c.signal.aborted)return;setLists(rows);
+        if(listId&&rows.some(p=>p.id===listId)){const items=accountVideos(await client.accountPlaylist(listId,c.signal));if(!c.signal.aborted)setVideos(items);}
+        else if(listId)setListId('');
+      }
+    })().catch(e=>{if(!c.signal.aborted)setError(directfinDiagnosticMessage(e,'Could not load Directfin library.'));}).finally(()=>{if(!c.signal.aborted)setLoading(false);});
+    return()=>c.abort();
+  },[client,tab,page,listId,revision]);
+  function mutate(run:(s:AbortSignal)=>Promise<unknown>,message:string,after?:()=>void){
+    const c=life.current;if(!c||c.signal.aborted||busy)return;setBusy(true);setError('');setNotice('');
+    void Promise.resolve().then(()=>run(c.signal)).then(()=>{if(!c.signal.aborted){after?.();setNotice(message);refresh(v=>v+1);}},e=>{if(!c.signal.aborted)setError(directfinDiagnosticMessage(e,'Library operation failed. Refresh before retrying.'));}).finally(()=>{if(!c.signal.aborted)setBusy(false);});
+  }
+  const current=lists.find(p=>p.id===listId);
+  return <div className="yt-account-library">
+    <div className="yt-heading"><h2>{tab}</h2><div className="yt-actions"><button className="yt-button yt-pill" disabled={busy} onClick={()=>refresh(v=>v+1)}>Refresh</button>{tab==='History'&&<button className="yt-button yt-pill" disabled={busy||loading} onClick={()=>{if(window.confirm('Clear this Directfin account’s shared history on all clients?'))mutate(s=>client.accountHistoryClear(s),'History cleared.',()=>setPage(1));}}>Clear history</button>}</div></div>
+    {tab==='Playlists'&&<><form className="yt-actions" onSubmit={e=>{e.preventDefault();mutate(s=>client.accountPlaylistCreate(title,s),'Playlist created.',()=>setTitle(''));}}><label>New playlist <input value={title} onChange={e=>setTitle(e.target.value)} maxLength={200}/></label><button className="yt-button yt-pill" disabled={busy||!title.trim()}>Create</button></form>
+      <div className="yt-actions"><label>Playlist <select value={listId} disabled={busy} onChange={e=>setListId(e.target.value)}><option value="">Select a playlist</option>{lists.map(p=><option key={p.id} value={p.id}>{p.title} ({p.count})</option>)}</select></label>{current&&<><button className="yt-button yt-pill" disabled={busy} onClick={()=>{const name=window.prompt('Rename playlist',current.title);if(name?.trim())mutate(s=>client.accountPlaylistRename(current.id,name,s),'Playlist renamed.');}}>Rename</button><button className="yt-button yt-pill" disabled={busy} onClick={()=>{if(window.confirm('Delete this shared playlist? Playlists containing local music cannot be deleted here.'))mutate(s=>client.accountPlaylistDelete(current.id,s),'Playlist deleted.',()=>setListId(''));}}>Delete</button></>}</div></>}
+    {loading&&<p role="status">Loading {tab.toLowerCase()}…</p>}{error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}
+    {!loading&&!error&&tab==='Subscriptions'&&<div className="yt-account-subscriptions">{subs.map(sub=><div className="yt-actions" key={sub.id}><strong>{sub.title}</strong><button className="yt-button yt-pill" disabled={busy} onClick={()=>mutate(s=>client.accountSubscribe(sub.id,false,s),'Unsubscribed.')}>Unsubscribe</button></div>)}{!subs.length&&<p>No YouTube subscriptions.</p>}</div>}
+    {!loading&&!error&&tab!=='Subscriptions'&&(tab!=='Playlists'||!!listId)&&<>{!videos.length&&<p>No videos to display.</p>}<div className="yt-grid">{videos.map((video,i)=><article className="yt-card" key={video.entryId??`${video.id}:${i}`}><button type="button" className="yt-card-play" aria-label={`Play ${video.title}`} onClick={()=>setPlaying(video)}><DirectfinThumbnail client={client} id={video.id}/><strong>{video.title}</strong><small className="yt-author">{video.author}</small></button><div className="yt-actions"><button className="yt-button yt-pill" onClick={()=>setSelected(video)}>Details</button>{tab==='History'&&<button className="yt-button yt-pill" disabled={busy} onClick={()=>mutate(s=>client.accountHistoryRemove(video.id,s),'Removed from history.')}>Remove</button>}{tab==='Watch Later'&&<button className="yt-button yt-pill" disabled={busy} onClick={()=>mutate(s=>client.accountWatchLaterSet(video.id,false,s),'Removed from Watch Later.')}>Remove</button>}{tab==='Playlists'&&video.entryId&&<button className="yt-button yt-pill" disabled={busy} onClick={()=>{if(video.entryId)mutate(s=>client.accountPlaylistRemove(listId,video.entryId!,s),'Removed from playlist.');}}>Remove</button>}</div></article>)}</div></>}
+    {(tab==='History'||tab==='Feed')&&<div className="yt-actions"><button className="yt-button yt-pill" disabled={page<=1||loading||busy} onClick={()=>setPage(p=>p-1)}>Previous</button><span>{page}</span><button className="yt-button yt-pill" disabled={!more||loading||busy||page>=10000} onClick={()=>setPage(p=>p+1)}>Next</button></div>}
+    {selected&&<DirectfinDetails key={selected.id} client={client} video={selected} onClose={()=>{setSelected(null);refresh(n=>n+1);}} onPlay={()=>{setPlaying(selected);setSelected(null);}}/>}
+    {playing&&<DirectfinPlayer key={playing.id} client={client} video={playing} onClose={()=>{setPlaying(null);refresh(n=>n+1);}}/>}
+  </div>;
 }

@@ -62,3 +62,11 @@ dialog.yt-directfin-player { width:min(1120px,calc(100% - 24px)); max-width:none
 .yt-directfin-player .yt-player-action {border-radius:999px;}
 .yt-directfin-player .yt-settings-panel {max-height:min(340px,calc(100cqh - 90px));overflow:auto;}
 .yt-directfin-player video::cue {color:white;background:rgba(0,0,0,.7);}
+
+.yt-account-tabs{flex-wrap:wrap;margin-block:0 1rem;}
+.yt-account-tabs button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px;}
+.yt-account-library,.yt-account-actions{display:grid;gap:0.75rem;}
+.yt-account-library .yt-actions,.yt-account-actions .yt-actions{flex-wrap:wrap;}
+.yt-account-subscriptions{display:grid;gap:0.5rem;}
+.yt-account-subscriptions .yt-actions{justify-content:space-between;}
+.yt-account-library select,.yt-account-library input,.yt-account-actions select{max-width:100%;}

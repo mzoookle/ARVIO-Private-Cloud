@@ -28,6 +28,10 @@ function checkedVideoId(id: string): string {
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
 }
+export interface DirectfinProgressWrite {positionMs:number;durationMs:number;lease:string;sequence:number}
+function accountPage(page:number){return new URLSearchParams({page:String(Math.min(10000,Math.max(1,Math.trunc(page)||1))),max_results:'25'});}
+function checkedPlaylist(id:string){if(!/^IVPLdf[0-9a-f]{32}$/.test(id))throw new Error('Invalid private playlist');return id;}
+function checkedTitle(title:string){const value=title.trim();if(!value||value.length>200||/[\u0000-\u001f\u007f]/.test(value))throw new Error('Invalid playlist title');return value;}
 export interface DirectfinSearchVideo { id: string; title: string; author: string; }
 export function parseDirectfinSearch(value: unknown): DirectfinSearchVideo[] {
   if (!Array.isArray(value)) throw new Error('Invalid Directfin search response');
@@ -142,6 +146,46 @@ export class DirectfinYoutubeTransport {
     try{return await this.#json(`/api/v1/sponsorblock/${checkedVideoId(id)}`,undefined,signal);}
     catch(error){if(error instanceof DirectfinDiagnosticError&&error.status===404)return [];throw error;}
   }
+  // Browser account transport is a separate opt-in API, never the native SID path.
+  async #account(path:string,method:string,signal?:AbortSignal,body?:unknown):Promise<unknown> {
+    const url=new URL('/api/v1/browser/account/'+path,this.origin);
+    const controller=new AbortController(),abort=()=>controller.abort();
+    if(signal?.aborted)abort();else signal?.addEventListener('abort',abort,{once:true});
+    const timer=setTimeout(abort,15_000);
+    try {
+      const headers:Record<string,string>={Accept:'application/json','X-Directfin-API-Key':this.#key,'X-Directfin-Browser-Account':'1'};
+      if(body!==undefined)headers['Content-Type']='application/json';
+      let response:Response;
+      try{response=await this.#request(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,keepalive:method==='PUT'&&path.endsWith('/progress'),credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});}
+      catch{throw new DirectfinDiagnosticError('Directfin account request unavailable or cancelled.');}
+      if(response.redirected||(response.url&&new URL(response.url).origin!==this.origin)){await response.body?.cancel();throw new DirectfinDiagnosticError('Unexpected Directfin account redirect.');}
+      if(!response.ok){await response.body?.cancel();throw new DirectfinDiagnosticError(response.status===409?'Account or playback session changed. Refresh before retrying.':`Directfin account returned HTTP ${response.status}.`,response.status);}
+      if(response.status===204)return null;
+      if((response.headers.get('Content-Type')??'').split(';')[0].trim().toLowerCase()!=='application/json'){await response.body?.cancel();throw new DirectfinDiagnosticError('Unexpected account response type.');}
+      return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await boundedBody(response,4*1024*1024)));
+    }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
+  }
+  accountHistory(page=1,signal?:AbortSignal){return this.#account('history?'+accountPage(page),'GET',signal);}
+  accountHistoryAdd(id:string,signal?:AbortSignal){return this.#account('history/'+checkedVideoId(id),'POST',signal);}
+  accountHistoryRemove(id:string,signal?:AbortSignal){return this.#account('history/'+checkedVideoId(id),'DELETE',signal);}
+  accountHistoryClear(signal?:AbortSignal){return this.#account('history','DELETE',signal);}
+  accountProgress(id:string,start:boolean,signal?:AbortSignal){return this.#account('history/'+checkedVideoId(id)+'/progress',start?'POST':'GET',signal);}
+  accountProgressWrite(id:string,progress:DirectfinProgressWrite,signal?:AbortSignal){
+    if(!/^[0-9a-f]{32}$/.test(progress.lease)||!Number.isSafeInteger(progress.sequence)||progress.sequence<1||!Number.isSafeInteger(progress.positionMs)||!Number.isSafeInteger(progress.durationMs)||progress.positionMs<0||progress.durationMs<0||progress.durationMs>604800000||progress.positionMs>604800000||(progress.durationMs>0&&progress.positionMs>progress.durationMs))throw new Error('Invalid playback progress');
+    return this.#account('history/'+checkedVideoId(id)+'/progress','PUT',signal,progress);
+  }
+  accountSubscriptions(signal?:AbortSignal){return this.#account('subscriptions','GET',signal);}
+  accountSubscribe(id:string,add:boolean,signal?:AbortSignal){if(!/^UC[A-Za-z0-9_-]{22}$/.test(id))throw new Error('Invalid channel');return this.#account('subscriptions/'+id,add?'POST':'DELETE',signal);}
+  accountFeed(page=1,signal?:AbortSignal){return this.#account('feed?'+accountPage(page),'GET',signal);}
+  accountPlaylists(signal?:AbortSignal){return this.#account('playlists','GET',signal);}
+  accountPlaylist(id:string,signal?:AbortSignal){return this.#account('playlists/'+checkedPlaylist(id),'GET',signal);}
+  accountPlaylistCreate(title:string,signal?:AbortSignal){return this.#account('playlists','POST',signal,{title:checkedTitle(title),privacy:'private'});}
+  accountPlaylistRename(id:string,title:string,signal?:AbortSignal){return this.#account('playlists/'+checkedPlaylist(id),'PATCH',signal,{title:checkedTitle(title)});}
+  accountPlaylistDelete(id:string,signal?:AbortSignal){return this.#account('playlists/'+checkedPlaylist(id)+'?remote_only=true','DELETE',signal);}
+  accountPlaylistAdd(id:string,video:string,signal?:AbortSignal){return this.#account('playlists/'+checkedPlaylist(id)+'/videos','POST',signal,{videoId:checkedVideoId(video)});}
+  accountPlaylistRemove(id:string,entry:string,signal?:AbortSignal){if(!/^[0-9a-f]{32}$/.test(entry))throw new Error('Invalid playlist entry');return this.#account('playlists/'+checkedPlaylist(id)+'/videos/'+entry,'DELETE',signal);}
+  accountWatchLater(signal?:AbortSignal){return this.#account('watch_later','GET',signal);}
+  accountWatchLaterSet(id:string,add:boolean,signal?:AbortSignal){return this.#account('watch_later/'+checkedVideoId(id),add?'PUT':'DELETE',signal);}
   async thumbnail(id: string, signal?: AbortSignal): Promise<Blob> {
     const {bytes,type} = await this.#get(`/vi/${checkedVideoId(id)}/mqdefault.jpg`, undefined, ['image/jpeg','image/webp','image/png'], jsonLimit, signal);
     const buffer = new ArrayBuffer(bytes.byteLength);
