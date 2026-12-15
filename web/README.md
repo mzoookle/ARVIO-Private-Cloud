@@ -78,6 +78,21 @@ on your network or the internet.
 Credential links, secure deployment, browser limitations, backup considerations
 and troubleshooting are in [SELF-HOSTING.md](docs/SELF-HOSTING.md).
 
+## YouTube: Invidious or Directfin
+
+Configure the optional YouTube backend in Settings > YouTube. Standalone
+Invidious remains supported; Directfin v1.6.0 is the validated baseline for
+native progressive/DASH playback, captions, SponsorBlock and the complete adult
+browser account library. Directfin credentials are browser-local. Signed-in
+kids use ARVIO Cloud history, resume and subscriptions when Cloud is enabled;
+otherwise their library remains local. They do not use the adult Directfin
+account library.
+
+See [the Directfin YouTube integration guide](../docs/directfin-youtube.md) for
+Android/TV and Web configuration, CORS, browser account access, profile policy
+and troubleshooting, and [the release notes](../docs/releases/arvio-directfin-youtube.md)
+for compatibility and final validation.
+
 ## What Is Independent?
 
 With `NEXT_PUBLIC_SELF_HOSTED=true`, profiles/settings/history stay in that
