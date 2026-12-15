@@ -94,6 +94,25 @@ test('provider JSON/XML/playlist text survives incorrect octet-stream MIME types
   }
 });
 
+test('response EOF waits for dispatcher cleanup and releases it only once', async () => {
+  const api = proxy(() => new Response('{"ok":true}'));
+  const response = await api.safeProxyFetch(new URL(publicUrl), {});
+  const agent = api.agents[0];
+  let finishDestroy, settled = false;
+  agent.destroy = () => {
+    agent.destroyed++;
+    return new Promise(resolve => { finishDestroy = resolve; });
+  };
+  const reading = response.text().then(text => { settled = true; return text; });
+  await flush();
+  try {
+    assert.equal(agent.destroyed, 1);
+    assert.equal(settled, false, 'EOF must wait for dispatcher release');
+  } finally { finishDestroy?.(); }
+  assert.equal(await reading, '{"ok":true}');
+  assert.equal(agent.destroyed, 1);
+});
+
 test('JSON with multibyte text split across chunks is retained', async () => {
   const data = Buffer.from('{"title":"\u00e9"}');
   const api = proxy(() => new Response(new ReadableStream({ start(controller) {

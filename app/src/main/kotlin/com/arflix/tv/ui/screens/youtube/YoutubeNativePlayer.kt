@@ -80,6 +80,7 @@ import java.util.concurrent.TimeUnit
 internal fun YoutubeNativePlayerDialog(
     provider: YoutubeProvider,
     video: YoutubeVideo,
+    profileId: String,
     touch: Boolean,
     onClose: () -> Unit,
     onWatchPage: () -> Unit,
@@ -92,8 +93,9 @@ internal fun YoutubeNativePlayerDialog(
 ) {
     val accent = resolveAccentColor(fallback = Color.White)
     val context = LocalContext.current
-    // Presentation preference is intentionally device-local, independent of Cloud playback state.
-    val playerPreferences = remember(context) { youtubePlaybackPreferences(context) }
+    val captionState = rememberDirectfinYoutubeCaptions(provider, video)
+    // Presentation preferences are device-local and independent for each profile.
+    val playerPreferences = remember(context, profileId) { youtubePlaybackPreferences(context, profileId) }
     var startFullscreen by remember(playerPreferences) {
         mutableStateOf(playerPreferences.getBoolean("start_fullscreen", false))
     }
@@ -114,8 +116,13 @@ internal fun YoutubeNativePlayerDialog(
     var sponsorAuto by remember(provider, video.id, sponsorOrigin, sponsorCategories) { mutableStateOf(true) }
     // Independent of stream preparation; never delay video startup or retry on quality changes.
     LaunchedEffect(provider, video.id, sponsorOrigin, sponsorCategories) {
-        if (sponsorOrigin.isBlank() || sponsorCategories.isEmpty() || video.live) return@LaunchedEffect
-        try { sponsorSegments = YoutubeSponsorBlock(sponsorOrigin).segments(video.id, sponsorCategories) }
+        if (sponsorCategories.isEmpty() || video.live) return@LaunchedEffect
+        val directfinSponsor = (provider as? com.arflix.tv.youtube.InvidiousYoutubeProvider)?.directfinSponsorBlock
+        if (directfinSponsor == null && sponsorOrigin.isBlank()) return@LaunchedEffect
+        try {
+            sponsorSegments = if (directfinSponsor != null) directfinSponsor.segments(video.id, sponsorCategories)
+                else YoutubeSponsorBlock(sponsorOrigin).segments(video.id, sponsorCategories)
+        }
         catch (e: CancellationException) { throw e }
         catch (e: Exception) {
             // Exception messages can contain URLs, response data or credentials. Log only types.
@@ -276,7 +283,9 @@ internal fun YoutubeNativePlayerDialog(
                             fullscreen = immersive,
                             videoTitle = video.title,
                             playerFocusRequest = playerFocusRequest,
+                            captionState = captionState,
                             options = { dismiss ->
+                                if (!stream.isLive) DirectfinYoutubeCaptionOptions(captionState, accent)
                                 if (allowComments && !video.live && !stream.isLive) {
                                     YoutubeButton(stringResource(R.string.invidious_comments_show), accent) {
                                         commentsOpen = true
@@ -401,6 +410,7 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
                                  fullscreen: Boolean,
                                  videoTitle: String,
                                  playerFocusRequest: Int,
+                                 captionState: DirectfinYoutubeCaptionState?,
                                  options: @Composable (() -> Unit) -> Unit,
                                  externalOptions: @Composable () -> Unit,
                                  onFullscreenChanged: (Boolean) -> Unit,
@@ -418,10 +428,10 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
         // Media responses can be large and long-lived. No JSON call timeout, no ARVIO auth,
         // cookies or unrestricted redirects. Only validated HTTPS CDN redirects are allowed.
         val client = OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
-            .addInterceptor(YoutubeMediaRedirectInterceptor(stream.isLive))
+            .addInterceptor(YoutubeMediaRedirectInterceptor(stream.isLive, stream.proxyOrigin))
             .connectTimeout(15, TimeUnit.SECONDS).readTimeout(30, TimeUnit.SECONDS).build()
         val httpFactory = OkHttpDataSource.Factory(client)
-        val factory = DefaultMediaSourceFactory(if (stream.isLive) httpFactory else YoutubeDirectDataSourceFactory(httpFactory, stream))
+        val factory = DefaultMediaSourceFactory(if (stream.isLive || stream.proxyOrigin != null) httpFactory else YoutubeDirectDataSourceFactory(httpFactory, stream))
         android.util.Log.d("ArvioInvidious", "Native source: ${stream.height}p; codec=${stream.videoCodec.substringBefore('.')}; hdr=${stream.hdr}; live=${stream.isLive}; separateAudio=${stream.audioUrl != null}")
         ExoPlayer.Builder(context).build().apply {
             setAudioAttributes(AudioAttributes.DEFAULT, true)
@@ -551,6 +561,23 @@ private fun YoutubePlayerSurface(stream: YoutubeStream, startPositionMs: Long, s
     var restoreOptionsFocus by remember(player) { mutableStateOf(false) }
     val nativeOptions = remember(player) { arrayOfNulls<View>(1) }
     val menuFocus = remember { FocusRequester() }
+    // Render through the PlayerView subtitle surface, not a new media source.
+    val captionSubtitle = captionState?.subtitle
+    LaunchedEffect(player, captionState, captionSubtitle) {
+        if (captionState == null) return@LaunchedEffect
+        try {
+            if (captionSubtitle == null) {
+                nativeView[0]?.subtitleView?.setCues(emptyList())
+                return@LaunchedEffect
+            }
+            while (true) {
+                val cues = if (player.playbackState == Player.STATE_READY && !stream.isLive)
+                    captionSubtitle.getCues(player.currentPosition.coerceAtLeast(0L) * 1000L) else emptyList()
+                nativeView[0]?.subtitleView?.setCues(cues)
+                delay(150L)
+            }
+        } finally { nativeView[0]?.subtitleView?.setCues(emptyList()) }
+    }
     fun dismissOptions() {
         optionsOpen = false
         restoreOptionsFocus = true

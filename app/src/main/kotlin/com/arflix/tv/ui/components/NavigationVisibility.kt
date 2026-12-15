@@ -29,9 +29,10 @@ object MusicNavigation {
     var open: () -> Unit = {}
 }
 
-/** An account-wide, explicitly configured Invidious instance; no Google account credentials. */
+/** Standalone origin is account-wide; Directfin is a local, profile-scoped connection. */
 object YoutubeNavigation {
     var baseUrl by mutableStateOf("")
+    internal var selection by mutableStateOf<com.arflix.tv.youtube.YoutubeDeviceSelection?>(null)
     var open: () -> Unit = {}
     var configure: () -> Unit = {}
 }
@@ -49,12 +50,17 @@ object NavigationVisibility {
 @Composable
 fun ObserveNavigationVisibility(profileId: String?) {
     val context = LocalContext.current
-    val youtubeUrl by remember(context) {
-        context.settingsDataStore.data.map { prefs ->
-            com.arflix.tv.youtube.effectiveYoutubeOrigin(prefs[com.arflix.tv.youtube.YoutubeConfigKey])
-        }.distinctUntilChanged()
-    }.collectAsStateWithLifecycle(initialValue = "")
-    SideEffect { YoutubeNavigation.baseUrl = youtubeUrl }
+    key(profileId) {
+        // Read State during composition so each restored connection triggers publication.
+        // Reading a delegated value only inside SideEffect does not observe it in composition.
+        val connection = remember(context, profileId) {
+            com.arflix.tv.youtube.observeYoutubeDeviceSelection(context, profileId)
+        }.collectAsStateWithLifecycle(initialValue = com.arflix.tv.youtube.YoutubeDeviceSelection(profileId, loading = true)).value
+        SideEffect {
+            YoutubeNavigation.selection = connection
+            YoutubeNavigation.baseUrl = connection.baseUrl
+        }
+    }
     key(profileId) {
         // Read during composition so preference emissions re-run the side effect.
         val hidden = remember(context, profileId) {

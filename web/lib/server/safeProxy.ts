@@ -102,15 +102,18 @@ export async function safeProxyFetch(target: URL, init: RequestInit, options: { 
     const reader = response.body?.getReader();
     if (!reader) { await agent.destroy(); return new Response(null, { status: response.status, headers: Object.fromEntries(response.headers) }); }
     let bytes = 0;
-    let released = false;
-    const release = async () => {
-      if (released) return;
-      released = true;
-      signal.removeEventListener("abort", onAbort);
-      await reader.cancel().catch(() => undefined);
-      await agent.destroy();
+    let releasePromise: Promise<void> | undefined;
+    const release = () => {
+      if (!releasePromise) {
+        signal.removeEventListener("abort", onAbort);
+        releasePromise = (async () => {
+          await reader.cancel().catch(() => undefined);
+          await agent.destroy();
+        })();
+      }
+      return releasePromise;
     };
-    const onAbort = () => { void release(); };
+    const onAbort = () => { void release().catch(() => undefined); };
     signal.addEventListener("abort", onAbort, { once: true });
     const read = async () => {
       signal.throwIfAborted();
@@ -151,9 +154,13 @@ export async function safeProxyFetch(target: URL, init: RequestInit, options: { 
           signal.throwIfAborted();
           const chunk = first ?? await read();
           first = undefined;
-          if (chunk.done) { controller.close(); await release(); return; }
+          if (chunk.done) { await release(); controller.close(); return; }
           controller.enqueue(chunk.value);
-        } catch (error) { controller.error(error); await release(); }
+        } catch (error) {
+          // Do not let cleanup failure hide the original read error.
+          await release().catch(() => undefined);
+          controller.error(error);
+        }
       },
       cancel: release
     });

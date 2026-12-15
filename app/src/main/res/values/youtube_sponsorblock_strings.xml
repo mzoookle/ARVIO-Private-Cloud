@@ -2,9 +2,9 @@
 <resources>
     <string name="invidious_sponsorblock_settings">SponsorBlock</string>
     <string name="invidious_sponsorblock_hint">Automatically skip sponsored segments in the native player using SponsorBlock community data. Optional, shared by profiles and synchronized with your Private Cloud account. Playback continues normally if the server is unavailable.</string>
-    <string name="invidious_sponsorblock_url">SponsorBlock server (https://…)</string>
+    <string name="invidious_sponsorblock_url">Standalone Invidious SponsorBlock server (https://…)</string>
     <string name="invidious_sponsorblock_invalid">Enter an HTTPS origin without a path, credentials, query or fragment.</string>
-    <string name="invidious_sponsorblock_disable">Disable SponsorBlock</string>
+    <string name="invidious_sponsorblock_disable">Disable standalone SponsorBlock</string>
     <string name="invidious_sponsorblock_categories">SponsorBlock categories</string>
     <string name="invidious_sponsorblock_categories_hint">Select segments to automatically skip for this profile. Changes synchronize through Private Cloud.</string>
     <string name="invidious_sb_sponsor">Sponsor</string>

@@ -6,6 +6,7 @@ import com.arflix.tv.data.repository.CloudSyncRepository.CloudProfileSettings
 import com.arflix.tv.ui.screens.settings.navigationSectionForRow
 import com.arflix.tv.ui.screens.settings.tvGeneralRowsForSection
 import com.arflix.tv.ui.screens.settings.YOUTUBE_SETUP_ROW
+import com.arflix.tv.ui.screens.settings.SPONSORBLOCK_SETUP_ROW
 import com.arflix.tv.util.*
 import com.google.gson.Gson
 import org.junit.After
@@ -20,6 +21,12 @@ import org.robolectric.annotation.ConscryptMode
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NavigationVisibilityTest {
+    @Test fun youtubeFollowsTvAndPrecedesNews() {
+        val items = SidebarItem.entries.toList()
+        assertEquals(items.indexOf(SidebarItem.TV) + 1, items.indexOf(SidebarItem.YOUTUBE))
+        assertEquals(items.indexOf(SidebarItem.YOUTUBE) + 1, items.indexOf(SidebarItem.NEWS))
+    }
+
     @After fun reset() {
         NavigationVisibility.hiddenSections = emptySet()
         KidsNavigation.hideLiveTv = false
@@ -58,6 +65,7 @@ class NavigationVisibilityTest {
         assertFalse(visibleNavigationItems().contains(SidebarItem.NEWS))
         assertFalse(visibleNavigationItems().contains(SidebarItem.MUSIC))
         assertFalse(tvGeneralRowsForSection("appearance").contains(YOUTUBE_SETUP_ROW))
+        assertTrue(tvGeneralRowsForSection("youtube").isEmpty())
         assertTrue(tvGeneralRowsForSection("music").isEmpty())
         assertFalse(tvGeneralRowsForSection("appearance").contains(68))
         assertTrue(tvGeneralRowsForSection("news").isEmpty())
@@ -106,7 +114,9 @@ class NavigationVisibilityTest {
 
     @Test fun appearanceRowsHaveUniqueIdsWithoutChangingExistingSettingsSlots() {
         val appearance = tvGeneralRowsForSection("appearance")
-        assertEquals(YOUTUBE_SETUP_ROW, appearance.first())
+        assertFalse(appearance.contains(YOUTUBE_SETUP_ROW))
+        assertFalse(appearance.contains(SPONSORBLOCK_SETUP_ROW))
+        assertEquals(listOf(YOUTUBE_SETUP_ROW, SPONSORBLOCK_SETUP_ROW), tvGeneralRowsForSection("youtube"))
         // Rows 59 and then 68 (Music tab) were appended after the existing appearance slots.
         assertEquals(listOf(56, 57, 58, 59, 68), appearance.takeLast(5))
         // The News switch opens its own section, followed by the topics and sources pickers.
@@ -115,7 +125,7 @@ class NavigationVisibilityTest {
         // Music has its own section, like News: the phone tab switch, then its sources and cache.
         assertEquals(listOf(69, 70, 71), tvGeneralRowsForSection("music"))
         assertEquals("music_phone", navigationSectionForRow(69))
-        val all = listOf("language", "subtitles", "ai_subtitles", "playback", "appearance", "news", "music", "profiles", "network")
+        val all = listOf("language", "subtitles", "ai_subtitles", "playback", "appearance", "news", "music", "youtube", "profiles", "network")
             .flatMap(::tvGeneralRowsForSection)
         assertEquals(all.size, all.distinct().size)
     }

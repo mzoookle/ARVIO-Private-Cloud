@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="youtube_backend">YouTube backend</string>
+    <string name="youtube_directfin_hint">Use the HTTPS Directfin YouTube API origin and your personal Invidious API key. This connection is saved on this device for the current profile. The upstream Invidious server can stay private.</string>
+    <string name="youtube_directfin_url">Directfin YouTube API URL</string>
+    <string name="youtube_directfin_key">Directfin Invidious API key</string>
+    <string name="youtube_directfin_key_saved">A key is saved for this origin. Leave blank to keep it.</string>
+    <string name="youtube_directfin_test">Test connection</string>
+    <string name="youtube_directfin_connected">Connected to Directfin</string>
+    <string name="youtube_directfin_invalid">Enter an HTTPS origin and a valid Directfin API key.</string>
+    <string name="youtube_directfin_connection_failed">Could not connect to the Directfin YouTube API.</string>
+    <string name="youtube_directfin_denied">Directfin refused access. Check the API key and Remote video permissions.</string>
+    <string name="youtube_connection_save_failed">Could not save the YouTube connection. Check the API settings and device storage.</string>
+</resources>

@@ -4,6 +4,8 @@ import { ExternalLink, Search, Settings } from "lucide-react";
 import { useAppPick } from "@/lib/store";
 import { useSyncedYoutubeOrigin, useYoutubeLibrary } from "@/lib/youtube/sync";
 import { requestSourceSettings } from "@/lib/sourceSetup";
+import { useDirectfinPreference } from "@/lib/youtube/directfinPreference";
+import { DirectfinYoutubeScreen } from "./DirectfinSearch";
 import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { InvidiousYoutubeProvider, type YoutubeVideo } from "@/lib/youtube/provider";
 import { toggleVideo, type YoutubeChannel } from "@/lib/youtube/library";
@@ -18,9 +20,11 @@ import "./youtube.css";
 type Tab = "Search" | "Latest uploads" | "Subscriptions" | "History" | "Playlists";
 type Details = Awaited<ReturnType<InvidiousYoutubeProvider["details"]>>;
 export function YoutubeScreen() {
-  const { auth, activeProfile, setSection } = useAppPick("auth", "activeProfile", "setSection");
+  const { auth, activeProfile, profiles, setSection } = useAppPick("auth", "activeProfile", "profiles", "setSection");
   const config = useSyncedYoutubeOrigin(auth?.userId);
+  const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
   if (!activeProfile || !canProfileOpenYoutube(activeProfile)) return null;
+  if (directfin.preference.backend==='directfin') return <DirectfinYoutubeScreen key={JSON.stringify([auth?.userId,activeProfile.id,directfin.ownerId,directfin.revision])} client={directfin.client} kids={activeProfile.isKidsProfile===true} onConfigure={()=>{requestSourceSettings("youtube");setSection("settings");}}/>;
   if (!config.ready) return <section className="screen yt-screen">Loading YouTube configuration…</section>;
   return <YoutubeView key={`${auth?.userId??"guest"}:${activeProfile.id}:${config.origin}`} origin={config.origin} configError={config.error} accountId={auth?.userId} profileId={activeProfile.id} kids={activeProfile.isKidsProfile===true} leave={()=>{requestSourceSettings("youtube");setSection("settings");}} />;
 }
@@ -111,12 +115,12 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
     {configError&&<p role="alert">{configError}</p>}
     {!origin ? <div className="yt-config"><p>{kids?"YouTube has not been configured by an adult.":"Configure Invidious in ARVIO Settings to enable YouTube."}</p>{!kids&&<button type="button" className="yt-button" onClick={leave}>Open ARVIO settings</button>}</div>:<>
       <p className="yt-status yt-playback-note">Select a video to watch in ARVIO using proxied DASH or live HLS. Open Details to manage your library.</p>
-      {checkpointError&&<p role="alert">A YouTube playback checkpoint could not be saved. Check Cloud connectivity before switching devices.</p>}
+      {checkpointError&&<p role="alert">A YouTube playback checkpoint could not be saved.</p>}
       <nav className="yt-actions" aria-label="YouTube library">{(["Search","Latest uploads","Subscriptions","History","Playlists"] as Tab[]).map(item=><button key={item} className="yt-button" aria-pressed={tab===item} onClick={()=>{close();setConfirm(null);setChannel(null);setSettingsPanel(null);setTab(item);}}>{item}</button>)}
         <button type="button" className="yt-button" aria-expanded={settingsPanel==="playback"} onClick={()=>{close();setSettingsPanel(v=>v==="playback"?null:"playback");}}><Settings size={18}/>Playback settings</button>
         {!kids&&<button type="button" className="yt-button" aria-expanded={settingsPanel==="categories"} onClick={()=>{close();setSettingsPanel(v=>v==="categories"?null:"categories");}}>SponsorBlock categories</button>}
       </nav>
-      {settingsPanel==="playback"&&<YoutubePlaybackDefaults allowComments={!kids} onClose={()=>setSettingsPanel(null)}/>}
+      {settingsPanel==="playback"&&<YoutubePlaybackDefaults kidsScope={kids?{account:accountId,profile:profileId}:undefined} allowComments={!kids} onClose={()=>setSettingsPanel(null)}/>}
       {!kids&&settingsPanel==="categories"&&<YoutubeSponsorSettings accountId={accountId} profileId={profileId} onClose={()=>setSettingsPanel(null)}/>}
       {!ready&&<p className="yt-status">Loading personal library…</p>}{syncError&&<p role="alert">{syncError}</p>}
       {tab==="Search"&&<form className="yt-search" onSubmit={e=>{e.preventDefault();if(input.trim()){setQuery(input.trim());setPage(1);provider?.clearMetadataCache();setRefresh(n=>n+1);}}}><label><Search size={20}/><input type="search" value={input} maxLength={200} onChange={e=>setInput(e.target.value)} placeholder="Search YouTube videos" aria-label="Search YouTube videos"/></label><button className="yt-button" disabled={!input.trim()}>Search</button></form>}
@@ -136,7 +140,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
         <div className="yt-dialog-content"><header className="yt-heading"><h2>{shownVideo.title}</h2><button className="yt-button" autoFocus onClick={close}>Close</button></header>
           <img className="yt-detail-thumbnail" src={provider.thumbnail(shownVideo)} alt="" decoding="async" referrerPolicy="no-referrer" onError={e=>{e.currentTarget.style.visibility="hidden";}} onLoad={e=>{e.currentTarget.style.visibility="visible";}}/>
           <div className="yt-actions"><button className="yt-button yt-primary" onClick={()=>{close();setPlaying(shownVideo);}}>Play in ARVIO</button><a className="yt-button" href={provider.watchUrl(shownVideo)} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Open in Invidious</a><a className="yt-button" target="_blank" rel="noopener noreferrer" href={`https://www.youtube.com/watch?v=${shownVideo.id}`}><ExternalLink size={16}/>Open on YouTube</a></div>
-          <p className="yt-status">Native VOD playback syncs history and resume; live and external playback do not.</p>
+          <p className="yt-status">{accountId?"Native VOD playback syncs history and resume; live and external playback do not.":"Native VOD playback saves history and resume on this browser."}</p>
           {resumeLabel(shownVideo)&&<span className="yt-resume">{resumeLabel(shownVideo)}</span>}
           {!details&&!detailError&&<p className="yt-status">Loading video details…</p>}{detailError&&<p role="alert">{detailError} <button className="yt-button" onClick={()=>{provider.clearMetadataCache();setDetailAttempt(n=>n+1);}}>Retry details</button></p>}
           {shownVideo.authorId&&<div className="yt-actions"><button className="yt-button" onClick={()=>browse({id:shownVideo.authorId!,name:shownVideo.author})}>{shownVideo.author||"Browse channel"}</button><button className="yt-button" disabled={!ready||busy} onClick={()=>toggleSubscription({id:shownVideo.authorId!,name:shownVideo.author})}>{isSubscribed(shownVideo)?"Unsubscribe":"Subscribe"}</button></div>}

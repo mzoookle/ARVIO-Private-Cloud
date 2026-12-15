@@ -21,6 +21,17 @@ export function saveYoutubePlaybackDefaults(value: YoutubePlaybackDefaults, allo
   localStorage.setItem(qualityKey,String(parseDefaultQuality(value.quality) ?? "auto"));
   if (allowComments) localStorage.setItem(commentsKey,String(value.showComments));
 }
+export type KidsPlaybackScope = {account?:string;profile:string};
+function kidsDefaultsKey(scope:KidsPlaybackScope){return 'arvio.web.youtube.kids.defaults.v1:'+JSON.stringify([scope.account??null,scope.profile]);}
+export function readScopedYoutubePlaybackDefaults(scope?:KidsPlaybackScope):YoutubePlaybackDefaults {
+  const base=readYoutubePlaybackDefaults();if(!scope)return base;
+  try{const raw=localStorage.getItem(kidsDefaultsKey(scope));if(raw){const v=JSON.parse(raw);return {startFullscreen:v.startFullscreen===true,quality:parseDefaultQuality(v.quality),showComments:false};}}catch{/* use inherited defaults */}
+  return {...base,showComments:false};
+}
+export function saveScopedYoutubePlaybackDefaults(value:YoutubePlaybackDefaults,allowComments:boolean,scope?:KidsPlaybackScope){
+  if(!scope){saveYoutubePlaybackDefaults(value,allowComments);return;}
+  if(!scope.profile)throw Error('Child profile required');localStorage.setItem(kidsDefaultsKey(scope),JSON.stringify({startFullscreen:value.startFullscreen,quality:parseDefaultQuality(value.quality)}));
+}
 /** Use the preferred height or the highest supported lower height. Otherwise leave ABR on. */
 export function preferredYoutubeQuality(height: number | null, qualities: readonly YoutubeQuality[]): YoutubeQuality | undefined {
   if (height === null) return undefined;

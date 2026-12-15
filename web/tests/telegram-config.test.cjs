@@ -88,8 +88,11 @@ test('sanitizeTelegramApiId and sanitizeTelegramApiHash edge cases', () => {
   assert.equal(isTelegramCredentialsConfigured(123456, 'valid-hash'), true);
 });
 
-test('web deployment maps the repository Telegram secrets to the browser build names', () => {
-  const workflow = fs.readFileSync(path.resolve(__dirname, '../../.github/workflows/deploy-web.yml'), 'utf8');
+const hostedWorkflow = path.resolve(__dirname, '../../.github/workflows/deploy-web.yml');
+test('hosted web deployment maps repository Telegram secrets to browser build names', {
+  skip: fs.existsSync(hostedWorkflow) ? false : 'Hosted Netlify workflow is not part of this checkout; self-hosted runtime mapping is tested separately.'
+}, () => {
+  const workflow = fs.readFileSync(hostedWorkflow, 'utf8');
   const buildStep = workflow.split('- name: Build Netlify bundle')[1]?.split('- name:')[0];
   assert.ok(buildStep, 'Missing web build step');
   for (const key of ['TELEGRAM_API_ID', 'TELEGRAM_API_HASH']) {
@@ -97,3 +100,14 @@ test('web deployment maps the repository Telegram secrets to the browser build n
   }
 });
 
+
+test('self-hosted deployment maps canonical Telegram variables to browser credentials', () => {
+  const runtime = load('lib/selfhostRuntimeConfig.ts');
+  const config = runtime.serverSelfhostRuntimeConfig({TELEGRAM_API_ID:'123456', TELEGRAM_API_HASH:'a'.repeat(32)});
+  const client = load('lib/telegram/config.ts', {}, {
+    process:{env:{NEXT_PUBLIC_SELF_HOSTED:'true', NEXT_PUBLIC_TELEGRAM_API_ID:'999'}},
+    window:{__ARVIO_SELFHOST_CONFIG__:config}
+  });
+  assert.equal(client.getTelegramCredentials().apiId,123456);
+  assert.equal(client.getTelegramCredentials().apiHash,'a'.repeat(32));
+});

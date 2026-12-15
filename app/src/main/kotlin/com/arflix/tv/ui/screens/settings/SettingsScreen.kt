@@ -355,6 +355,7 @@ private val tvGeneralSectionIds = setOf(
     "appearance",
     "news",
     "music",
+    "youtube",
     "profiles",
     "network"
 )
@@ -431,11 +432,11 @@ internal fun tvGeneralRowsForSection(section: String): List<Int> {
                 VOD_BUFFER_ROW, LIVE_BUFFER_ROW, 53, 54, 60)
         // Keep the TV navigation toggle visible for kids; disable it until a parent
         // enables Live TV on that profile. Music and News remain adult-only.
-        "appearance" -> (if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(YOUTUBE_SETUP_ROW, SPONSORBLOCK_SETUP_ROW)) +
-            listOf(17, 49, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57, 58, 59) +
+        "appearance" -> listOf(17, 49, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57, 58, 59) +
             (if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(MUSIC_TAB_ROW))
         "news" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(NEWS_TAB_ROW, 62, 63)
         "music" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(MUSIC_PHONE_TAB_ROW, MUSIC_SOURCES_ROW, MUSIC_CACHE_ROW)
+        "youtube" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(YOUTUBE_SETUP_ROW, SPONSORBLOCK_SETUP_ROW)
         "profiles" -> listOf(19)
         "network" -> listOf(25, 26, 35)
         else -> emptyList()
@@ -694,6 +695,7 @@ fun SettingsScreen(
             add("appearance")
             if (!uiState.isKidsProfile) add("news")
             if (!uiState.isKidsProfile) add("music")
+            if (!uiState.isKidsProfile) add("youtube")
             add("network")
         }
     }
@@ -860,7 +862,7 @@ fun SettingsScreen(
         if (canConfigureYoutube) showTvYoutubeSetup = true
     }
     if (!isTouchDevice && showTvYoutubeSetup && canConfigureYoutube) {
-        com.arflix.tv.ui.screens.youtube.YoutubeSetupDialog(touch = false, onDismiss = { showTvYoutubeSetup = false })
+        com.arflix.tv.ui.screens.youtube.YoutubeSetupDialog(touch = false, onDismiss = { showTvYoutubeSetup = false }, profileId = currentProfile?.id)
     }
     var showTvSponsorSetup by remember(currentProfile?.id, canConfigureYoutube) { mutableStateOf(false) }
     val openTvSponsorSetup: () -> Unit = { if (canConfigureYoutube) showTvSponsorSetup = true }
@@ -2223,6 +2225,7 @@ fun SettingsScreen(
                                     "appearance" -> Icons.Default.Palette
                                     "news" -> Icons.Default.Newspaper
                                     "music" -> Icons.Default.LibraryMusic
+                                    "youtube" -> Icons.Default.PlayArrow
                                     "profiles" -> Icons.Default.SwitchAccount
                                     "network" -> Icons.Default.Settings
                                     "stream_integrations" -> Icons.Default.Tune
@@ -2241,6 +2244,7 @@ fun SettingsScreen(
                                     "appearance" -> stringResource(R.string.interface_label)
                                     "news" -> stringResource(R.string.nav_news)
                                     "music" -> stringResource(R.string.nav_music)
+                                    "youtube" -> stringResource(R.string.youtube_title)
                                     "profiles" -> stringResource(R.string.profiles)
                                     "network" -> stringResource(R.string.network)
                                     "stream_integrations" -> stringResource(R.string.settings_stream_integrations)
@@ -5266,6 +5270,7 @@ private fun mobileCategoryTitle(page: String): String = when (page) {
     "Appearance" -> stringResource(R.string.interface_label)
     "News" -> stringResource(R.string.nav_news)
     "Music" -> stringResource(R.string.nav_music)
+    "YouTube" -> stringResource(R.string.youtube_title)
     "Addons" -> stringResource(R.string.addons)
     "Plugins & Extensions" -> stringResource(R.string.settings_cat_plugins_extensions)
     "Catalogs" -> stringResource(R.string.catalogs)
@@ -5362,6 +5367,7 @@ private fun MobileSettingsMainPage(
                     add("Appearance" to Icons.Default.Palette)
                     if (!uiState.isKidsProfile) add("News" to Icons.Default.Newspaper)
                     if (!uiState.isKidsProfile) add("Music" to Icons.Default.LibraryMusic)
+                    if (!uiState.isKidsProfile) add("YouTube" to Icons.Default.PlayArrow)
                     add("Addons" to Icons.Default.Extension)
                     if (BuildConfig.FEATURE_PLUGINS_ENABLED) {
                         add("Plugins & Extensions" to Icons.Default.Apps)
@@ -6120,6 +6126,20 @@ private fun MobileSettingsSubPage(
                     )
                 }
             }
+            "YouTube" -> {
+                if (!uiState.isKidsProfile && !com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) {
+                    MobileSettingsCategory(title = stringResource(R.string.youtube_title)) {
+                        MobileSettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_settings),
+                            subtitle = stringResource(R.string.youtube_setup_hint), value = null,
+                            onClick = { com.arflix.tv.ui.components.YoutubeNavigation.configure() })
+                        var showSponsorSetup by remember { mutableStateOf(false) }
+                        MobileSettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.invidious_sponsorblock_settings),
+                            subtitle = stringResource(R.string.invidious_sponsorblock_hint), value = null,
+                            onClick = { showSponsorSetup = true })
+                        if (showSponsorSetup) com.arflix.tv.ui.screens.youtube.YoutubeSponsorSetupDialog(touch = true, onDismiss = { showSponsorSetup = false })
+                    }
+                }
+            }
             "Appearance" -> {
                 MobileSettingsCategory(title = stringResource(R.string.settings_section_appearance)) {
                     com.arflix.tv.ui.components.MobileHomeHeroStyleSetting()
@@ -6232,16 +6252,6 @@ private fun MobileSettingsSubPage(
                     )
                 }
                 MobileSettingsCategory(title = stringResource(R.string.navigation_sections)) {
-                    if (!com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) {
-                        MobileSettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_setup),
-                            subtitle = stringResource(R.string.youtube_setup_hint), value = null,
-                            onClick = { com.arflix.tv.ui.components.YoutubeNavigation.configure() })
-                        var showSponsorSetup by remember { mutableStateOf(false) }
-                        MobileSettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.invidious_sponsorblock_settings),
-                            subtitle = stringResource(R.string.invidious_sponsorblock_hint), value = null,
-                            onClick = { showSponsorSetup = true })
-                        if (showSponsorSetup) com.arflix.tv.ui.screens.youtube.YoutubeSponsorSetupDialog(touch = true, onDismiss = { showSponsorSetup = false })
-                    }
                     com.arflix.tv.util.OPTIONAL_NAVIGATION_SECTIONS
                         // News and Music have dedicated settings pages; the TV tab stays visible (but locked for kids).
                         .filter { it !in MOBILE_OWN_PAGE_SECTIONS }
@@ -7099,6 +7109,7 @@ private fun tvSettingsSectionTitle(section: String): String {
         "appearance" -> stringResource(R.string.interface_label)
         "news" -> stringResource(R.string.nav_news)
         "music" -> stringResource(R.string.nav_music)
+        "youtube" -> stringResource(R.string.youtube_title)
         "profiles" -> stringResource(R.string.profiles)
         "network" -> stringResource(R.string.network)
         "stream_integrations" -> stringResource(R.string.settings_stream_integrations)
@@ -7121,6 +7132,7 @@ private fun tvSettingsSectionDescription(section: String): String {
         "appearance" -> stringResource(R.string.settings_desc_appearance)
         "news" -> stringResource(R.string.news_saved_on_device)
         "music" -> stringResource(R.string.settings_desc_music)
+        "youtube" -> stringResource(R.string.youtube_setup_hint)
         "profiles" -> stringResource(R.string.settings_desc_profiles)
         "network" -> stringResource(R.string.settings_desc_network)
         "stream_integrations" -> stringResource(R.string.settings_desc_stream_integrations)
@@ -7310,6 +7322,10 @@ private fun tvSettingsFocusedHelp(section: String, focusedIndex: Int): TvSetting
             2 -> TvSettingsHelp(stringResource(R.string.music_cache_clear),
                 com.arflix.tv.ui.screens.music.musicCacheDescription(com.arflix.tv.music.MusicAudioCache.limitBytes(androidx.compose.ui.platform.LocalContext.current)))
             else -> TvSettingsHelp(stringResource(R.string.nav_music), stringResource(R.string.settings_desc_music))
+        }
+        "youtube" -> when (tvGeneralRowsForSection(section).getOrNull(focusedIndex)) {
+            SPONSORBLOCK_SETUP_ROW -> TvSettingsHelp(stringResource(R.string.invidious_sponsorblock_settings), stringResource(R.string.invidious_sponsorblock_hint))
+            else -> TvSettingsHelp(stringResource(R.string.youtube_settings), stringResource(R.string.youtube_setup_hint))
         }
         "profiles" -> TvSettingsHelp(stringResource(R.string.profiles), stringResource(R.string.settings_help_profiles_desc))
         "network" -> TvSettingsHelp(stringResource(R.string.network), stringResource(R.string.settings_desc_network))
@@ -7563,7 +7579,7 @@ private fun TvGeneralSettingsRows(
                 63 -> SettingsRow(icon = Icons.Default.Newspaper, title = stringResource(R.string.news_sources_section),
                     subtitle = stringResource(R.string.news_sources_desc), value = newsSourcesSummary,
                     isFocused = focusedIndex == localIndex, onClick = onNewsSourcesClick, modifier = Modifier.settingsFocusSlot(localIndex))
-                YOUTUBE_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_setup),
+                YOUTUBE_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_settings),
                     subtitle = stringResource(R.string.youtube_setup_hint), value = null,
                     isFocused = focusedIndex == localIndex, onClick = onYoutubeSetupClick, modifier = Modifier.settingsFocusSlot(localIndex))
                 SPONSORBLOCK_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.invidious_sponsorblock_settings),

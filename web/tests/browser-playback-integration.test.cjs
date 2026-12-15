@@ -641,7 +641,8 @@ function storeHarness(prepare, report = async () => {}, overrides = {}) {
     isDisabledTelegramSource, TELEGRAM_DISABLED_MESSAGE,
     playbackPreparation: { current: null }, playbackGeneration: { current: 0 }, ownedPlayback: { current: null },
     activeProfileIdRef: { current: 'profile-a' }, settingsRef: { current: settings },
-    // Kids gate (store.tsx): a regular profile, so channel and catchup playback proceed.
+    canProfileOpenLiveTv: load('lib/kidsLiveTv.ts').canProfileOpenLiveTv,
+    // A regular profile, so channel and catchup playback proceed.
     activeProfileRef: { current: { id: 'profile-a' } }, kidsLevelOf: (profile) => (profile?.isKidsProfile ? 'OLDER_KIDS' : null), premiumAllows: () => true,
     authClient: { session: { userId: 'account-a' } }, selected: { title: 'Fixture' }, activeProfile: { id: 'profile-a' }, selectedEpisode: null,
     prepareBrowserStream: prepare, reportHomeServerPlayback: report,
@@ -1557,14 +1558,41 @@ test('autoplay waits for a late progressive source before declaring exhaustion',
 });
 
 
-test('addon visibility is queued locally even when its cloud save fails',async()=>{
-  const settings=[];
-  const toggle=extracted('lib/store.tsx',node=>ts.isVariableDeclaration(node)&&node.name.getText()==='setAddonsState'&&ts.isCallExpression(node.initializer)?node.initializer.arguments[0]:undefined,{
-    persistAddons:async(_next,options)=>{options.onLocalSave();throw Error('Cloud sync pending');},
+test('addon visibility updates profile settings and local state without a canonical cloud write', async () => {
+  const settings = [], saved = [], rendered = [];
+  const previous = [{id:'enabled-again',enabled:false}, {id:'still-disabled',enabled:true}];
+  const personalAddonsRef = {current:previous};
+  const assigned = {id:'managed',managedOrganizationId:'org',enabled:true};
+  const addonsRef = {current:[assigned,...previous]};
+  const toggle = extracted('lib/store.tsx', node => ts.isVariableDeclaration(node) && node.name.getText() === 'setAddonsState' && ts.isCallExpression(node.initializer) ? node.initializer.arguments[0] : undefined, {
+    personalAddonsRef, addonsRef, managed:{ref:{current:{resources:{addons:[assigned]}}}},
+    settingsRef:{current:{streamProviderEnabledMap:{'stremio:other':true}}},
+    persistAddons:async()=>assert.fail('Profile-only toggle must not write the shared addon inventory'),
+    normalizeAddons:rows=>rows, saveLocalAddons:rows=>saved.push(rows), setAddons:rows=>rendered.push(rows),
     updateSettings:patch=>settings.push(patch)
   });
-  await assert.rejects(toggle([{id:'enabled-again',enabled:true},{id:'still-disabled',enabled:false}]),/Cloud sync pending/);
-  assert.equal(settings.length,1);assert.equal(Array.from(settings[0].disabledAddonIds).join(','),'still-disabled');
+  await toggle([{id:'enabled-again',enabled:true},{id:'still-disabled',enabled:false}]);
+  assert.equal(settings.length,1);
+  assert.equal(Array.from(settings[0].disabledAddonIds).join(','),'still-disabled');
+  assert.equal(settings[0].streamProviderEnabledMap['stremio:enabled-again'],true);
+  assert.equal(settings[0].streamProviderEnabledMap['stremio:still-disabled'],false);
+  assert.equal(settings[0].streamProviderEnabledMap['stremio:other'],true);
+  assert.equal(saved.length,1); assert.equal(rendered.length,1);
+  assert.equal(personalAddonsRef.current[1].isEnabled,false);
+  assert.equal(addonsRef.current[0],assigned);
+});
+
+test('addon inventory changes still report a canonical cloud save failure', async () => {
+  const previous = [{id:'one',enabled:true}];
+  const next = [...previous,{id:'two',enabled:true}];
+  let persisted;
+  const toggle = extracted('lib/store.tsx', node => ts.isVariableDeclaration(node) && node.name.getText() === 'setAddonsState' && ts.isCallExpression(node.initializer) ? node.initializer.arguments[0] : undefined, {
+    personalAddonsRef:{current:previous},
+    persistAddons:async rows=>{persisted=rows;throw Error('Cloud sync pending');},
+    updateSettings:()=>assert.fail('Inventory-only change must not alter profile visibility')
+  });
+  await assert.rejects(toggle(next),/Cloud sync pending/);
+  assert.equal(persisted,next);
 });
 
 test('the next episode search started at Up next is reused when advancing', async () => {

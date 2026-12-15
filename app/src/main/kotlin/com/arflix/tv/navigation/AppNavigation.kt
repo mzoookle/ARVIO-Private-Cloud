@@ -321,7 +321,7 @@ fun AppNavigation(
     val touchNav = com.arflix.tv.util.LocalDeviceType.current.isTouchDevice()
     // The setup is a dialog, independent of tab visibility and the restored TV navigation stack.
     if (showYoutubeSetup && currentProfile != null && !isKidsProfile) {
-        com.arflix.tv.ui.screens.youtube.YoutubeSetupDialog(touch = touchNav, onDismiss = { showYoutubeSetup = false })
+        com.arflix.tv.ui.screens.youtube.YoutubeSetupDialog(touch = touchNav, onDismiss = { showYoutubeSetup = false }, profileId = currentProfile.id)
     }
     Box(Modifier.fillMaxSize()) {
     NavHost(

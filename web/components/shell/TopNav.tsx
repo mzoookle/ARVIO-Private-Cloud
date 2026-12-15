@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { useAppPick } from "@/lib/store";
 import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
 import { useSyncedYoutubeOrigin } from "@/lib/youtube/sync";
+import { useDirectfinPreference } from "@/lib/youtube/directfinPreference";
 import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { navigationSectionVisible } from "@/lib/navigationVisibility";
 import { ProfileAvatarVisual } from "@/components/profile/ProfileAvatar";
@@ -22,13 +23,13 @@ const nav = [
   { id: "search", label: "Search", icon: Search },
   { id: "watchlist", label: "Library", icon: Bookmark },
   { id: "tv", label: "TV", icon: Tv },
-  { id: "music", label: "Music", icon: Music2 },
-  { id: "youtube", label: "YouTube", icon: Youtube }
+  { id: "youtube", label: "YouTube", icon: Youtube },
+  { id: "music", label: "Music", icon: Music2 }
 ] satisfies Array<{ id: NavSection; label: string; icon: typeof Home }>;
 
 export function TopNav() {
   const translateUi = useTranslation();
-  const { auth, view, section, setSection, switchProfile, activeProfile, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "activeProfile", "avatarImages", "settings", "closeDetails", "selected");
+  const { auth, view, section, setSection, switchProfile, activeProfile, profiles, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "activeProfile", "profiles", "avatarImages", "settings", "closeDetails", "selected");
   // Per-screen tab titles ("Home · ARVIO"), so history, tabs and screen
   // readers say where the user is.
   useEffect(() => {
@@ -45,7 +46,9 @@ export function TopNav() {
   const barRef = useRef<HTMLElement>(null);
   // Live TV is hidden for kids unless explicitly enabled by their parent (Android parity).
   const {origin: youtubeOrigin} = useSyncedYoutubeOrigin(auth?.userId);
-  const visibleNav = nav.filter((item) => (item.id !== "youtube" || (!!youtubeOrigin && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
+  const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
+  const youtubeConfigured=directfin.preference.backend==='directfin'?!!directfin.client:!!youtubeOrigin;
+  const visibleNav = nav.filter((item) => (item.id !== "youtube" || (youtubeConfigured && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
   const navFocus = useRef<{ button: HTMLButtonElement; container: HTMLElement } | null>(null);
   const visibleNavKey = visibleNav.map((item) => item.id).join("|");
   const rememberNavFocus = (event: React.FocusEvent<HTMLButtonElement>) => {

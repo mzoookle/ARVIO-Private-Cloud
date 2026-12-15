@@ -76,7 +76,7 @@ test('kids YouTube permission independent of IPTV; default denied',()=>{
 });
 test('account-wide origin sync updates only global key and handles explicit disable',async()=>{
   const auth={session:{userId:'a'}};let root={fieldUpdatedAt:{'g:accentColor':20},profileSettingsById:{p:{youtubeHistoryJson:'history'}}};let events=0;let local;
-  const sync=load('lib/youtube/sync.ts',{'react':{},'../cloud':{mutateCloudPayload:async(a,fn)=>fn(root)},'../store/clients':{authClient:auth},'./config':{saveYoutubeOrigin:v=>local=v},'./provider':provider,'./library':library},{window:{dispatchEvent:()=>events++},Event});
+  const sync=load('lib/youtube/sync.ts',{'react':{},'../cloud':{mutateCloudPayload:async(a,fn)=>fn(root)},'../store/clients':{authClient:auth},'./config':{saveYoutubeOrigin:v=>local=v},'./provider':provider,'./library':library,'./playbackHistory':load('lib/youtube/playbackHistory.ts')},{window:{dispatchEvent:()=>events++},Event});
   await sync.saveSyncedYoutubeOrigin('a',origin+'/');assert.equal(root.youtubeInstanceUrl,origin);assert.ok(root.fieldUpdatedAt['g:youtubeInstanceUrl']>0);
   const ts=root.fieldUpdatedAt['g:youtubeInstanceUrl'];await sync.saveSyncedYoutubeOrigin('a','');assert.equal(root.youtubeInstanceUrl,'');assert.ok(root.fieldUpdatedAt['g:youtubeInstanceUrl']>ts);assert.equal(root.profileSettingsById.p.youtubeHistoryJson,'history');assert.equal(root.fieldUpdatedAt['g:accentColor'],20);assert.equal(events,2);
   await assert.rejects(sync.saveSyncedYoutubeOrigin('b',origin),/Account changed/);await assert.rejects(sync.saveSyncedYoutubeOrigin('a','https://user:secret@host'),/Invalid/);

@@ -10,6 +10,7 @@ data class YoutubeStream(
     val videoBytes: Long? = null, val audioBytes: Long? = null,
     val videoCodec: String = "avc1", val audioCodec: String = "mp4a",
     val hdr: Boolean = false, val isLive: Boolean = false,
+    val proxyOrigin: String? = null,
 )
 data class YoutubePlayback(
     val primary: YoutubeStream, val fallback: YoutubeStream? = null,

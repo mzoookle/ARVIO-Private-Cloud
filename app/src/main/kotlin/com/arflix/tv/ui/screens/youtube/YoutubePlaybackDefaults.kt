@@ -15,10 +15,26 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.arflix.tv.R
+import com.arflix.tv.youtube.youtubeSponsorCategories
+import com.arflix.tv.youtube.canonicalSponsorCategories
 
 private val defaultHeights = listOf(2160, 1440, 1080, 720, 480, 360, 240, 144)
-internal fun youtubePlaybackPreferences(context: Context): SharedPreferences =
-    context.applicationContext.getSharedPreferences("arvio_youtube_player", Context.MODE_PRIVATE)
+internal fun youtubePlaybackPreferences(context: Context, profileId: String): SharedPreferences {
+    require(profileId.isNotBlank())
+    val app = context.applicationContext
+    // Encode the identifier rather than interpolating an arbitrary profile ID into a filename.
+    val suffix = android.util.Base64.encodeToString(profileId.toByteArray(Charsets.UTF_8),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING)
+    val scoped = app.getSharedPreferences("arvio_youtube_player_profile_$suffix", Context.MODE_PRIVATE)
+    if (!scoped.getBoolean("profile_migrated_v1", false)) {
+        val legacy = app.getSharedPreferences("arvio_youtube_player", Context.MODE_PRIVATE)
+        scoped.edit().putBoolean("start_fullscreen", legacy.getBoolean("start_fullscreen", false))
+            .putBoolean("show_comments", legacy.getBoolean("show_comments", true))
+            .putInt("default_quality_height", legacy.getInt("default_quality_height", 0))
+            .putBoolean("profile_migrated_v1", true).apply()
+    }
+    return scoped
+}
 
 internal fun readYoutubeDefaultQuality(prefs: SharedPreferences): Int? =
     prefs.getInt("default_quality_height", 0).takeIf { it in defaultHeights }
@@ -29,17 +45,22 @@ internal fun chooseYoutubeDefaultQuality(preferred: Int?, available: Iterable<In
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, allowComments: Boolean = true, onDismiss: () -> Unit) {
+internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, profileId: String, allowComments: Boolean = true,
+                                           sponsorCategories: Set<String>? = null,
+                                           onSponsorCategoriesSave: (Set<String>) -> Unit = {},
+                                           onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val prefs = remember(context) { youtubePlaybackPreferences(context) }
+    val prefs = remember(context, profileId) { youtubePlaybackPreferences(context, profileId) }
     var fullscreen by remember { mutableStateOf(prefs.getBoolean("start_fullscreen", false)) }
     var comments by remember { mutableStateOf(prefs.getBoolean("show_comments", true)) }
     var quality by remember { mutableStateOf(readYoutubeDefaultQuality(prefs)) }
+    var selectedCategories by remember(sponsorCategories) { mutableStateOf(sponsorCategories.orEmpty()) }
     val firstFocus = remember { FocusRequester() }
     YoutubeAlertDialog(accent = accent, onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.invidious_playback_defaults)) },
+        title = { Text(stringResource(R.string.settings)) },
         text = {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(stringResource(R.string.invidious_playback_defaults))
                 Text(stringResource(R.string.invidious_playback_defaults_hint))
                 Box(Modifier.focusRequester(firstFocus)) {
                     YoutubeButton(stringResource(if (fullscreen) R.string.invidious_fullscreen_auto_on else R.string.invidious_fullscreen_auto_off), accent) { fullscreen = !fullscreen }
@@ -54,6 +75,21 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, allowC
                         YoutubeButton((if (quality == height) "✓ " else "") + label, accent) { quality = height }
                     }
                 }
+                if (sponsorCategories != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(stringResource(R.string.invidious_sponsorblock_categories))
+                    Text(stringResource(R.string.invidious_sponsorblock_categories_hint))
+                    val labels = listOf(R.string.invidious_sb_sponsor, R.string.invidious_sb_selfpromo,
+                        R.string.invidious_sb_interaction, R.string.invidious_sb_intro, R.string.invidious_sb_outro,
+                        R.string.invidious_sb_preview, R.string.invidious_sb_filler, R.string.invidious_sb_music)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        youtubeSponsorCategories.forEachIndexed { index, category ->
+                            YoutubeButton((if (category in selectedCategories) "✓ " else "○ ") + stringResource(labels[index]), accent) {
+                                selectedCategories = if (category in selectedCategories) selectedCategories - category else selectedCategories + category
+                            }
+                        }
+                    }
+                }
             }
         },
         confirmButton = { YoutubeButton(stringResource(R.string.youtube_save), accent) {
@@ -62,6 +98,8 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, allowC
             // Restricted profiles must not change the shared comments preference.
             if (allowComments) editor.putBoolean("show_comments", comments)
             editor.apply()
+            if (sponsorCategories != null && selectedCategories != sponsorCategories)
+                onSponsorCategoriesSave(canonicalSponsorCategories(selectedCategories))
             onDismiss()
         } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent, onClick = onDismiss) })

@@ -45,3 +45,28 @@ dialog.yt-dialog::backdrop { background:#000c; }
 .yt-playback-note { margin:0; font-size:14px; }
 .yt-watch-label { display:inline-flex; gap:5px; align-items:center; color:var(--muted); font-size:12px; }
 .yt-detail-thumbnail { width:min(100%,320px); aspect-ratio:16/9; object-fit:cover; border-radius:10px; background:var(--bg-elevated); }
+.yt-pill { border-radius:999px; }
+.yt-directfin-description { max-height:min(45vh,360px); overflow:auto; overscroll-behavior:contain; }
+.yt-directfin-description:focus-visible { outline:2px solid var(--accent,#fff); outline-offset:3px; }
+
+/* Directfin progressive playback uses native browser controls. */
+dialog.yt-directfin-player { width:min(1120px,calc(100% - 24px)); max-width:none; }
+.yt-directfin-player video { display:block; width:100%; aspect-ratio:16/9; max-height:calc(100dvh - 170px); background:#000; object-fit:contain; }
+.yt-directfin-player video[hidden] { display:none; }
+.yt-directfin-player video:focus-visible { outline:2px solid var(--accent,#fff); }
+
+/* Directfin uses the shared fullscreen overlay without native controls. */
+.yt-directfin-player .yt-directfin-surface {max-height:calc(100dvh - 80px);}
+.yt-directfin-player .yt-directfin-surface video {position:absolute;inset:0;width:100%;height:100%;max-height:none;aspect-ratio:auto;border-radius:0;}
+.yt-directfin-player .yt-directfin-surface:fullscreen {max-height:none;width:100%;height:100%;}
+.yt-directfin-player .yt-player-action {border-radius:999px;}
+.yt-directfin-player .yt-settings-panel {max-height:min(340px,calc(100cqh - 90px));overflow:auto;}
+.yt-directfin-player video::cue {color:white;background:rgba(0,0,0,.7);}
+
+.yt-account-tabs{flex-wrap:wrap;margin-block:0 1rem;}
+.yt-account-tabs button[aria-pressed="true"]{outline:2px solid currentColor;outline-offset:2px;}
+.yt-account-library,.yt-account-actions{display:grid;gap:0.75rem;}
+.yt-account-library .yt-actions,.yt-account-actions .yt-actions{flex-wrap:wrap;}
+.yt-account-subscriptions{display:grid;gap:0.5rem;}
+.yt-account-subscriptions .yt-actions{justify-content:space-between;}
+.yt-account-library select,.yt-account-library input,.yt-account-actions select{max-width:100%;}

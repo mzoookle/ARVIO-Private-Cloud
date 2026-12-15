@@ -65,9 +65,9 @@ enum class SidebarItem(val icon: ImageVector, @StringRes val labelRes: Int) {
     HOME(Icons.Outlined.Home, R.string.home),
     WATCHLIST(Icons.Outlined.Bookmark, R.string.nav_library),
     TV(Icons.Outlined.LiveTv, R.string.tv_shows),
+    YOUTUBE(Icons.Outlined.PlayCircle, R.string.youtube_title),
     NEWS(Icons.Outlined.Newspaper, R.string.nav_news),
     MUSIC(Icons.Outlined.LibraryMusic, R.string.nav_music),
-    YOUTUBE(Icons.Outlined.PlayCircle, R.string.youtube_title),
     SETTINGS(Icons.Outlined.Settings, R.string.settings)
 }
 

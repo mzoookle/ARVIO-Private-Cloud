@@ -31,7 +31,7 @@ import com.arflix.tv.youtube.YoutubeVideo
 import com.arflix.tv.youtube.defaultYoutubeSponsorCategories
 import com.arflix.tv.youtube.resumeStartMs
 import com.arflix.tv.youtube.youtubeExternalUrl
-import com.arflix.tv.youtube.youtubeSponsorOrigin
+import com.arflix.tv.youtube.profileYoutubeSponsorOrigin
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.collect
 
@@ -46,6 +46,8 @@ internal fun SearchYoutubePlayback(
     onClose: () -> Unit,
 ) = key(provider, video.id, profileId) {
     val context = LocalContext.current
+    val remoteHistory = (provider as? com.arflix.tv.youtube.InvidiousYoutubeProvider)?.accountHistory
+        ?.takeIf { allowComments && it.profileId == profileId }
     val store = remember(context.applicationContext, profileId) { YoutubeLibraryStore(context, profileId) }
     val library by produceState<YoutubeLibrary?>(initialValue = null, key1 = store) {
         store.library.catch {
@@ -53,8 +55,8 @@ internal fun SearchYoutubePlayback(
             emit(YoutubeLibrary())
         }.collect { value = it }
     }
-    val sponsorOrigin by remember(context.applicationContext) {
-        youtubeSponsorOrigin(context).catch { emit("") }
+    val sponsorOrigin by remember(context.applicationContext, profileId, allowComments) {
+        profileYoutubeSponsorOrigin(context, profileId.takeIf { allowComments }).catch { emit("") }
     }.collectAsState(initial = "")
     fun openExternal(url: String, chooser: Boolean) {
         onClose()
@@ -79,10 +81,13 @@ internal fun SearchYoutubePlayback(
             }
         }
     } else {
-        val initialPosition = remember(video.id) { loaded.history.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+        val localPosition = remember(video.id) { if (remoteHistory != null) 0L else loaded.history.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+        com.arflix.tv.ui.screens.youtube.YoutubeResumeGate(remoteHistory, video, localPosition,
+            onClose = onClose, onLocalCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) }) { initialPosition, checkpoint ->
         YoutubeNativePlayerDialog(
             provider = provider,
             video = video,
+            profileId = profileId,
             touch = touch,
             onClose = onClose,
             onWatchPage = { openExternal(provider.watchUrl(video), false) },
@@ -91,7 +96,8 @@ internal fun SearchYoutubePlayback(
             sponsorOrigin = sponsorOrigin,
             allowComments = allowComments,
             sponsorCategories = loaded.sponsorCategories ?: defaultYoutubeSponsorCategories,
-            onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
+            onCheckpoint = checkpoint,
         )
+        }
     }
 }
