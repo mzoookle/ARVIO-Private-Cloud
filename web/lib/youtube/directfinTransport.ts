@@ -1,4 +1,4 @@
-/** Browser-side Directfin transport. The reusable credential never enters a URL or persistent storage. */
+/** Browser-side Directfin transport. The reusable credential never enters a URL; persistence is handled by the local preference layer. */
 const keyPattern = /^dfiv\.[a-f0-9]{32}\.[a-f0-9]{64}$/;
 const videoPattern = /^[A-Za-z0-9_-]{11}$/;
 const localPattern = /^df[A-Za-z0-9_-]{8}B$/;
@@ -121,6 +121,10 @@ export class DirectfinYoutubeTransport {
   }
   videoMetadata(id: string, signal?: AbortSignal): Promise<unknown> {
     return this.#json(`/api/v1/videos/${checkedVideoId(id)}`, new URLSearchParams({local:'true'}), signal);
+  }
+  async dashManifest(id: string, signal?: AbortSignal): Promise<string> {
+    const {bytes} = await this.#get(`/api/manifest/dash/id/${checkedVideoId(id)}`, new URLSearchParams({local:'true'}), ['application/dash+xml'], 4 * 1024 * 1024, signal);
+    return new TextDecoder('utf-8', {fatal:true}).decode(bytes);
   }
   async thumbnail(id: string, signal?: AbortSignal): Promise<Blob> {
     const {bytes,type} = await this.#get(`/vi/${checkedVideoId(id)}/mqdefault.jpg`, undefined, ['image/jpeg','image/webp','image/png'], jsonLimit, signal);

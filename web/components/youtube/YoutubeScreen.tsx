@@ -4,6 +4,8 @@ import { ExternalLink, Search, Settings } from "lucide-react";
 import { useAppPick } from "@/lib/store";
 import { useSyncedYoutubeOrigin, useYoutubeLibrary } from "@/lib/youtube/sync";
 import { requestSourceSettings } from "@/lib/sourceSetup";
+import { useDirectfinPreference } from "@/lib/youtube/directfinPreference";
+import { DirectfinYoutubeScreen } from "./DirectfinSearch";
 import { canProfileOpenYoutube } from "@/lib/youtube/access";
 import { InvidiousYoutubeProvider, type YoutubeVideo } from "@/lib/youtube/provider";
 import { toggleVideo, type YoutubeChannel } from "@/lib/youtube/library";
@@ -18,9 +20,11 @@ import "./youtube.css";
 type Tab = "Search" | "Latest uploads" | "Subscriptions" | "History" | "Playlists";
 type Details = Awaited<ReturnType<InvidiousYoutubeProvider["details"]>>;
 export function YoutubeScreen() {
-  const { auth, activeProfile, setSection } = useAppPick("auth", "activeProfile", "setSection");
+  const { auth, activeProfile, profiles, setSection } = useAppPick("auth", "activeProfile", "profiles", "setSection");
   const config = useSyncedYoutubeOrigin(auth?.userId);
+  const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
   if (!activeProfile || !canProfileOpenYoutube(activeProfile)) return null;
+  if (directfin.preference.backend==='directfin') return <DirectfinYoutubeScreen key={JSON.stringify([auth?.userId,activeProfile.id,directfin.ownerId,directfin.revision])} client={directfin.client} kids={activeProfile.isKidsProfile===true} onConfigure={()=>{requestSourceSettings("youtube");setSection("settings");}}/>;
   if (!config.ready) return <section className="screen yt-screen">Loading YouTube configuration…</section>;
   return <YoutubeView key={`${auth?.userId??"guest"}:${activeProfile.id}:${config.origin}`} origin={config.origin} configError={config.error} accountId={auth?.userId} profileId={activeProfile.id} kids={activeProfile.isKidsProfile===true} leave={()=>{requestSourceSettings("youtube");setSection("settings");}} />;
 }

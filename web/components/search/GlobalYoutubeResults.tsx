@@ -9,6 +9,8 @@ import { YoutubeWebPlayer } from '@/components/youtube/YoutubeWebPlayer';
 import { youtubeResumeStart } from '@/lib/youtube/playbackHistory';
 import { InvidiousYoutubeProvider, type YoutubeVideo } from '@/lib/youtube/provider';
 import { canUseGlobalYoutubeSearch, globalYoutubeDuration, globalYoutubeQuery } from '@/lib/youtube/globalSearch';
+import { useDirectfinPreference } from '@/lib/youtube/directfinPreference';
+import { DirectfinSearch } from '@/components/youtube/DirectfinSearch';
 import './global-youtube-search.css';
 
 interface Props {
@@ -21,7 +23,14 @@ interface Props {
 /** Mount only in YT mode. A changed account/profile (parent key), instance or
  * query discards old results and cancels the outstanding request. */
 export function GlobalYoutubeResults({ accountId, query, onRemember, onConfigure }: Props) {
-  const t = useTranslation();
+  const {activeProfile,auth,profiles}=useAppPick("activeProfile","auth","profiles");
+  const directfin=useDirectfinPreference(accountId,activeProfile,profiles);
+  if(!activeProfile||!canUseGlobalYoutubeSearch(activeProfile)||auth?.userId!==accountId)return null;
+  if(directfin.preference.backend==='directfin')return <section className="global-youtube-results" aria-label="YouTube"><DirectfinSearch key={JSON.stringify([accountId,activeProfile.id,directfin.revision])} client={directfin.client} query={query} onRemember={onRemember} onConfigure={onConfigure}/></section>;
+  return <StandaloneYoutubeResults key={JSON.stringify([accountId,activeProfile.id])} accountId={accountId} query={query} onRemember={onRemember} onConfigure={onConfigure}/>;
+}
+function StandaloneYoutubeResults({ accountId, query, onRemember, onConfigure }: Props) {
+  const t=useTranslation();
   const config = useSyncedYoutubeOrigin(accountId);
   const {activeProfile,auth}=useAppPick("activeProfile","auth");
   const [playing,setPlaying]=useState<{video:YoutubeVideo;origin:string}|null>(null);

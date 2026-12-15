@@ -45,3 +45,12 @@ dialog.yt-dialog::backdrop { background:#000c; }
 .yt-playback-note { margin:0; font-size:14px; }
 .yt-watch-label { display:inline-flex; gap:5px; align-items:center; color:var(--muted); font-size:12px; }
 .yt-detail-thumbnail { width:min(100%,320px); aspect-ratio:16/9; object-fit:cover; border-radius:10px; background:var(--bg-elevated); }
+.yt-pill { border-radius:999px; }
+.yt-directfin-description { max-height:min(45vh,360px); overflow:auto; overscroll-behavior:contain; }
+.yt-directfin-description:focus-visible { outline:2px solid var(--accent,#fff); outline-offset:3px; }
+
+/* Directfin progressive playback uses native browser controls. */
+dialog.yt-directfin-player { width:min(1120px,calc(100% - 24px)); max-width:none; }
+.yt-directfin-player video { display:block; width:100%; aspect-ratio:16/9; max-height:calc(100dvh - 170px); background:#000; object-fit:contain; }
+.yt-directfin-player video[hidden] { display:none; }
+.yt-directfin-player video:focus-visible { outline:2px solid var(--accent,#fff); }

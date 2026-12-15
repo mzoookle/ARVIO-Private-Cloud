@@ -11,19 +11,60 @@ function loader(tmdb = async () => ({}), resolveTmdbId = async () => null, globa
   return load('lib/calendarLoader.ts', { './calendar': calendar, './calendarTitleCache': load('lib/calendarTitleCache.ts', { './storage': storage() }), './tmdb': { tmdb, resolveTmdbId, mapTmdbItem: (details, mediaType) => ({ id: details.id, title: details.title || details.name, mediaType }) } }, globals);
 }
 
+// Drive request budgets and mock provider delays on the same virtual clock.
+// Flush promise continuations between timer callbacks, just as the event loop
+// does, without relying on short real-time delays under parallel test load.
+function enrichmentClock() {
+  let now = 0, nextId = 0;
+  const timers = new Map();
+  const globals = {
+    Date: class extends Date { static now() { return now; } },
+    setTimeout: (callback, delay) => {
+      const id = ++nextId;
+      timers.set(id, { callback, at: now + Math.max(0, Number(delay) || 0) });
+      return id;
+    },
+    clearTimeout: id => timers.delete(id),
+  };
+  return {
+    globals,
+    sleep: delay => new Promise(resolve => globals.setTimeout(resolve, delay)),
+    async run(promise) {
+      let settled = false, result, failure;
+      const completion = promise.then(value => { result = value; settled = true; }, error => { failure = error; settled = true; });
+      for (let steps = 0; !settled && steps < 1000; steps++) {
+        await new Promise(resolve => setImmediate(resolve));
+        if (settled) break;
+        const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+        assert.ok(next, 'Pending calendar work must have a scheduled timer');
+        const [id, timer] = next;
+        now = timer.at;
+        timers.delete(id);
+        timer.callback();
+      }
+      assert.ok(settled, 'Calendar work completes within the virtual timer limit');
+      await completion;
+      if (failure) throw failure;
+      assert.equal(timers.size, 0, 'Completed calendar work clears timers');
+      return result;
+    },
+  };
+}
+
 test('season time enrichment keeps every verified episode after waiting for other seasons', async () => {
   const calls = [];
+  const clock = enrichmentClock();
   const module = loader(async path => path.includes('/season/') ? {
     episodes: Array.from({ length: 20 }, (_, i) => ({ season_number: 1, episode_number: i + 1, air_date: '2026-10-16' }))
-  } : { id: Number(path.split('/')[1]), name: show.title, seasons: [{ season_number: 1 }] });
-  const result = await module.loadCalendar({ ...options, enrichmentTimeoutMs: 50,
+  } : { id: Number(path.split('/')[1]), name: show.title, seasons: [{ season_number: 1 }] }, undefined, clock.globals);
+  const result = await clock.run(module.loadCalendar({ ...options, enrichmentTimeoutMs: 50,
     sources: [{ source: 'arvio', read: async () => Array.from({ length: 12 }, (_, i) => ({ ...show, id: i + 1 })) }],
     episodeSeason: async (item, season) => {
       calls.push(`${item.id}:${season}`);
-      await new Promise(resolve => setTimeout(resolve, 30));
+      await clock.sleep(30);
       return Array.from({ length: 21 }, (_, i) => ({ season, number: i + 1, first_aired: '2026-10-16T23:30:00Z' }));
     }
-  });
+  }));
   assert.equal(calls.length, 12, 'Only one request per season, including work queued longer than the request budget');
   assert.equal(result.releases.length, 240, 'Time service cannot invent its extra episode 21');
   assert.ok(result.releases.every(row => row.timestamp === '2026-10-16T23:30:00Z'));
@@ -31,19 +72,20 @@ test('season time enrichment keeps every verified episode after waiting for othe
 });
 
 test('one slow season does not suppress healthy queued season timestamps', async () => {
+  const clock = enrichmentClock();
   const module = loader(async path => path.includes('/season/') ? {
     episodes: [{ season_number: 1, episode_number: 1, air_date: '2026-10-16' }]
-  } : { id: Number(path.split('/')[1]), name: show.title, seasons: [{ season_number: 1 }] });
+  } : { id: Number(path.split('/')[1]), name: show.title, seasons: [{ season_number: 1 }] }, undefined, clock.globals);
   let calls = 0;
-  const result = await module.loadCalendar({ ...options, enrichmentTimeoutMs: 40,
+  const result = await clock.run(module.loadCalendar({ ...options, enrichmentTimeoutMs: 40,
     sources: [{ source: 'arvio', read: async () => Array.from({ length: 12 }, (_, i) => ({ ...show, id: i + 1 })) }],
     episodeSeason: async item => {
       calls++;
       if (item.id === 1) return new Promise(() => {});
-      await new Promise(resolve => setTimeout(resolve, 15));
+      await clock.sleep(15);
       return [{ season: 1, number: 1, first_aired: '2026-10-16T23:30:00Z' }];
     }
-  });
+  }));
   assert.equal(calls, 12);
   assert.equal(result.releases.filter(row => row.timestamp).length, 11);
 });
