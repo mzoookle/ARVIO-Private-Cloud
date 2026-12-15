@@ -46,9 +46,12 @@ interface YoutubeProvider {
 }
 
 /** Requests go only to the explicitly configured instance. Never forwards ARVIO auth. */
-class InvidiousYoutubeProvider private constructor(origin: String, private val directfin: DirectfinYoutubeConnection?) : YoutubeProvider {
-    constructor(origin: String) : this(origin, null)
-    internal constructor(connection: DirectfinYoutubeConnection) : this(connection.origin, connection)
+class InvidiousYoutubeProvider private constructor(origin: String, private val directfin: DirectfinYoutubeConnection?, accountProfileId: String?) : YoutubeProvider {
+    constructor(origin: String) : this(origin, null, null)
+    internal constructor(connection: DirectfinYoutubeConnection, accountProfileId: String? = null) : this(connection.origin, connection, accountProfileId)
+    // Playback-only is the default, including inherited child connections.
+    internal val accountHistory = if (directfin != null && accountProfileId != null)
+        DirectfinYoutubeHistory(directfin, accountProfileId) else null
     private val base = requireNotNull(normalizeYoutubeOrigin(origin))
     private val searches = YoutubeMetadataCache<List<YoutubeVideo>>()
     private val detailCache = YoutubeMetadataCache<YoutubeDetails>()

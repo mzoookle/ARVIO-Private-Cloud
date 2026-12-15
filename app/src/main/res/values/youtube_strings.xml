@@ -23,8 +23,8 @@
     <string name="youtube_previous">Previous</string>
     <string name="youtube_next">Next</string>
     <string name="youtube_page">Page %1$d</string>
-    <string name="profile_kids_allow_invidious">Allow YouTube (Invidious)</string>
-    <string name="profile_kids_allow_invidious_desc">YouTube search and playback are not age-filtered by ARVIO. Only enable if you accept unrestricted video access.</string>
+    <string name="profile_kids_allow_invidious">Allow YouTube</string>
+    <string name="profile_kids_allow_invidious_desc">The YouTube tab inherits the first configured adult connection. Search and playback in that tab are not age-filtered by ARVIO. Only enable if you accept unrestricted video access.</string>
     <string name="invidious_player_close">Close player</string>
     <string name="invidious_player_watch_page">Open Invidious page</string>
     <string name="invidious_player_live_external">Live streams are not supported in the native player yet. Open the Invidious page or a video app.</string>

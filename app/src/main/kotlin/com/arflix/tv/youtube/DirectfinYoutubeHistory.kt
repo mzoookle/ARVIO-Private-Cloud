@@ -1,0 +1,145 @@
+package com.arflix.tv.youtube
+
+import com.google.gson.JsonParser
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Cookie
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+private val historyHttp = OkHttpClient.Builder()
+    .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false)
+    .connectTimeout(10, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+private val historyScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+private val sidPattern = Regex("^[A-Za-z0-9_-]{1,1024}$")
+internal fun validDirectfinHistorySid(sid: String): Boolean = sidPattern.matches(sid)
+
+internal fun parseDirectfinHistoryIds(json: String): List<String> {
+    val root = JsonParser.parseString(json)
+    if (!root.isJsonArray || root.asJsonArray.size() > 200) throw IOException("Invalid Directfin history page")
+    return root.asJsonArray.map { item ->
+        if (!item.isJsonPrimitive || !item.asJsonPrimitive.isString || !youtubeVideoId.matches(item.asString))
+            throw IOException("Invalid Directfin history ID")
+        item.asString
+    }
+}
+
+internal fun remoteYoutubeHistoryIds(ids: List<String>): List<String> = ids.filterNot(::directfinLocalVideo).distinct()
+
+/** SID stays in memory, on this credential only. Never use a shared cookie jar. */
+internal class DirectfinYoutubeHistory(private val connection: DirectfinYoutubeConnection, val profileId: String) {
+    private val lock = Mutex()
+    private var sid: String? = null
+
+    private suspend fun <T> execute(request: Request, read: (Response) -> T): T = suspendCancellableCoroutine { cont ->
+        val call = historyHttp.newCall(request)
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                if (cont.isActive) cont.resumeWithException(IOException("Directfin history request failed"))
+            }
+            override fun onResponse(call: Call, response: Response) {
+                try {
+                    val value = response.use(read)
+                    if (cont.isActive) cont.resume(value)
+                } catch (e: Exception) {
+                    if (cont.isActive) cont.resumeWithException(e)
+                }
+            }
+        })
+    }
+
+    private suspend fun login(): String = execute(connection.historyLoginRequest()) { response ->
+        if (response.code != 302) throw DirectfinConnectionHttpException(response.code)
+        val cookies = Cookie.parseAll(response.request.url, response.headers).filter { it.name == "SID" }
+        val cookie = cookies.singleOrNull() ?: throw IOException("Missing Directfin history session")
+        if (!cookie.secure || !cookie.httpOnly || !cookie.hostOnly || cookie.path != "/api/v1/auth/" ||
+            cookie.expiresAt <= System.currentTimeMillis() || !validDirectfinHistorySid(cookie.value))
+            throw IOException("Invalid Directfin history session")
+        cookie.value
+    }
+
+    // Caller holds lock. Retry only an explicit 401 (expired SID, no mutation admitted).
+    private suspend fun request(method: String, id: String? = null, page: Int? = null): List<String> {
+        repeat(2) { attempt ->
+            val token = sid ?: login().also { sid = it }
+            try {
+                return execute(connection.historyRequest(method, id, page, token)) { response ->
+                    val expected = if (method == "GET") 200 else 204
+                    if (response.code != expected) throw DirectfinConnectionHttpException(response.code)
+                    if (method != "GET") emptyList() else {
+                        val body = response.body ?: throw IOException("Missing Directfin history body")
+                        val source = body.source()
+                        if (source.request(8193L)) throw IOException("Directfin history page too large")
+                        parseDirectfinHistoryIds(source.readUtf8())
+                    }
+                }
+            } catch (e: DirectfinConnectionHttpException) {
+                if (e.status != 401 || attempt != 0) throw e
+                sid = null
+            }
+        }
+        throw IOException("Directfin history session unavailable")
+    }
+
+    private suspend fun allIds(): List<String> {
+        val ids = mutableListOf<String>()
+        for (page in 1..10) {
+            val batch = request("GET", page = page)
+            ids.addAll(batch)
+            if (batch.size < 200) return remoteYoutubeHistoryIds(ids)
+        }
+        // Current Directfin cap is 1800, including a terminating empty page.
+        throw IOException("Directfin history exceeded supported page limit")
+    }
+
+    suspend fun ids(): List<String> = lock.withLock { allIds() }
+    suspend fun remove(id: String) = lock.withLock { request("DELETE", id); Unit }
+
+    /** Root DELETE would also clear Videre's local music history. Never use it. */
+    suspend fun clearYoutube() = lock.withLock {
+        val snapshot = allIds()
+        for (id in snapshot) request("DELETE", id)
+    }
+
+    /** One write per actual playback start, independent of the player dialog's lifetime. */
+    fun recordStarted(id: String, onFailure: () -> Unit) {
+        if (!youtubeVideoId.matches(id) || directfinLocalVideo(id)) return
+        historyScope.launch {
+            try { lock.withLock { request("POST", id) } }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { onFailure() }
+        }
+    }
+
+    /** Bound metadata fan-out. Preserve unavailable entries so they can still be deleted. */
+    suspend fun hydrate(provider: YoutubeProvider, ids: List<String>): List<YoutubeVideo> = coroutineScope {
+        val permits = Semaphore(4)
+        ids.map { id -> async {
+            permits.withPermit {
+                val fallback = YoutubeVideo(id, id, "", null, false)
+                try { provider.details(fallback).video.copy(resume = null) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { fallback }
+            }
+        } }.awaitAll()
+    }
+}

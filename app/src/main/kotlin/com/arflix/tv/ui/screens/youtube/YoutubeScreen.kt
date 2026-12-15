@@ -64,24 +64,26 @@ fun YoutubeScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarI
     // Never reuse another profile's connection during a navigation transition.
     val selection = YoutubeNavigation.selection
     if (!currentProfile.canOpenYoutube || selection == null || selection.profileId != currentProfile.id ||
-        (currentProfile.isKidsProfile && selection.directfinSelected)) return
+        selection.loading || selection.baseUrl.isBlank() ||
+        currentProfile.isKidsProfile != selection.inherited) return
     key(currentProfile.id, selection) {
-        YoutubeProfileScreen(touch, currentProfile, onNavigate, onBack)
+        YoutubeProfileScreen(touch, currentProfile, selection, onNavigate, onBack)
     }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavigate: (SidebarItem?) -> Unit, onBack: () -> Unit) {
+private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, selection: YoutubeDeviceSelection,
+                                 onNavigate: (SidebarItem?) -> Unit, onBack: () -> Unit) {
     val context = LocalContext.current
-    val base = YoutubeNavigation.baseUrl
-    val sponsorOrigin by remember(context.applicationContext, currentProfile.id, currentProfile.isKidsProfile) {
-        profileYoutubeSponsorOrigin(context, currentProfile.id.takeUnless { currentProfile.isKidsProfile })
+    val base = selection.baseUrl
+    val sponsorOrigin by remember(context.applicationContext, selection.ownerProfileId) {
+        profileYoutubeSponsorOrigin(context, selection.ownerProfileId)
     }.collectAsState(initial = "")
-    // Kids inherit a read-only household category policy; adults retain their own selection.
+    // The SponsorBlock policy belongs to the same parent as the inherited connection.
     val inheritedSponsorCategories = if (currentProfile.isKidsProfile) {
-        val categories by remember(context.applicationContext, currentProfile.id) {
-            youtubeInheritedSponsorCategories(context)
+        val categories by remember(context.applicationContext, selection.ownerProfileId) {
+            youtubeSponsorCategoriesForOwner(context, selection.ownerProfileId)
         }.collectAsState(initial = emptySet())
         categories
     } else emptySet()
@@ -121,10 +123,34 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         channel = value; channelVideos = emptyList(); continuation = null; channelError = false
         channelRequest++; section = YoutubeSection.CHANNEL
     }
-    val selection = YoutubeNavigation.selection
     val provider = remember(base, selection) {
-        if (selection?.directfinSelected == true) selection.directfin?.let { InvidiousYoutubeProvider(it) }
-        else normalizeYoutubeOrigin(base)?.let(::InvidiousYoutubeProvider)
+        if (selection.directfinSelected) selection.directfin?.let {
+            InvidiousYoutubeProvider(it, accountProfileId = currentProfile.id.takeIf {
+                !currentProfile.isKidsProfile && selection.canUseDirectfinAccount
+            })
+        } else normalizeYoutubeOrigin(base)?.let(::InvidiousYoutubeProvider)
+    }
+    val remoteHistory = provider?.accountHistory
+    var remoteVideos by remember(remoteHistory) { mutableStateOf(emptyList<YoutubeVideo>()) }
+    var remoteHistoryLoading by remember(remoteHistory) { mutableStateOf(false) }
+    var remoteHistoryError by remember(remoteHistory) { mutableStateOf(false) }
+    var remoteHistoryWriteError by remember(remoteHistory) { mutableStateOf(false) }
+    var remoteHistoryBusy by remember(remoteHistory) { mutableStateOf(false) }
+    var remoteHistoryRequest by remember(remoteHistory) { mutableIntStateOf(0) }
+    var remoteHistoryLimit by remember(remoteHistory) { mutableIntStateOf(25) }
+    var remoteHistoryMore by remember(remoteHistory) { mutableStateOf(false) }
+    fun mutateRemoteHistory(videoId: String?) {
+        val history = remoteHistory ?: return
+        if (remoteHistoryBusy || remoteHistoryLoading) return
+        remoteHistoryBusy = true
+        remoteHistoryWriteError = false
+        scope.launch {
+            try {
+                if (videoId == null) history.clearYoutube() else history.remove(videoId)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { remoteHistoryWriteError = true }
+            finally { remoteHistoryBusy = false; remoteHistoryRequest++ }
+        }
     }
     val subscriptions = library?.subscriptions.orEmpty()
     var feed by remember(provider, subscriptions) { mutableStateOf(YoutubeFeed()) }
@@ -203,6 +229,18 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         catch (_: Exception) { error = failed }
         finally { loading = false }
     }
+    LaunchedEffect(remoteHistory, section, selectedVideo, remoteHistoryRequest, remoteHistoryLimit, remoteHistoryBusy) {
+        val history = remoteHistory ?: return@LaunchedEffect
+        if (section != YoutubeSection.HISTORY || selectedVideo != null || remoteHistoryBusy || provider == null) return@LaunchedEffect
+        remoteHistoryLoading = true; remoteHistoryError = false
+        try {
+            val ids = history.ids()
+            remoteHistoryMore = ids.size > remoteHistoryLimit
+            remoteVideos = history.hydrate(provider, ids.take(remoteHistoryLimit))
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { remoteHistoryError = true; remoteVideos = emptyList(); remoteHistoryMore = false }
+        finally { remoteHistoryLoading = false }
+    }
     val gridState = rememberLazyGridState()
     LaunchedEffect(section) { gridState.scrollToItem(0) }
     ReconcileTopBarFocus(topIndex, hasProfile) { topIndex = it }
@@ -270,7 +308,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 }
             }
             val local = library
-            val historyById = local?.history.orEmpty().associateBy { it.id }
+            val displayedHistory = if (remoteHistory != null) remoteVideos else local?.history.orEmpty()
+            val historyById = if (remoteHistory != null) emptyMap() else local?.history.orEmpty().associateBy { it.id }
             if (section == YoutubeSection.FEED) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.invidious_subscription_feed), color = Color.White, style = MaterialTheme.typography.titleLarge)
@@ -333,7 +372,19 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
             if (section == YoutubeSection.HISTORY && local != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.invidious_history), color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    if (local.history.isEmpty()) Text(stringResource(R.string.invidious_history_empty), color = Color.LightGray)
+                    if (remoteHistory != null) {
+                        Text(stringResource(R.string.directfin_history_source), color = Color.LightGray)
+                        if (remoteHistoryLoading || remoteHistoryBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
+                        if (remoteHistoryError) Text(stringResource(R.string.directfin_history_load_failed), color = MaterialTheme.colorScheme.error)
+                        if (remoteHistoryWriteError) Text(stringResource(R.string.directfin_history_write_failed), color = MaterialTheme.colorScheme.error)
+                        YoutubeButton(stringResource(R.string.directfin_history_refresh), accent,
+                            enabled = !remoteHistoryLoading && !remoteHistoryBusy) { remoteHistoryRequest++ }
+                        if (!remoteHistoryLoading && !remoteHistoryBusy && !remoteHistoryError) {
+                            if (displayedHistory.isEmpty()) Text(stringResource(R.string.invidious_history_empty), color = Color.LightGray)
+                            else YoutubeButton(stringResource(R.string.invidious_clear_history), accent) { confirmClear = true }
+                            if (remoteHistoryMore) YoutubeButton(stringResource(R.string.invidious_load_more), accent) { remoteHistoryLimit += 25 }
+                        }
+                    } else if (displayedHistory.isEmpty()) Text(stringResource(R.string.invidious_history_empty), color = Color.LightGray)
                     else YoutubeButton(stringResource(R.string.invidious_clear_history), accent) { confirmClear = true }
                 }
             }
@@ -346,7 +397,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 YoutubeSection.SEARCH -> if (!loading && error == null) videos else emptyList()
                 YoutubeSection.FEED -> feed.videos
                 YoutubeSection.CHANNEL -> channelVideos
-                YoutubeSection.HISTORY -> local?.history.orEmpty()
+                YoutubeSection.HISTORY -> displayedHistory
                 YoutubeSection.PLAYLIST -> if (playlistId == null) local?.watchLater.orEmpty() else activePlaylist?.videos.orEmpty()
                 else -> emptyList()
             }
@@ -376,7 +427,10 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                             }
                         }
                         YoutubeButton(stringResource(R.string.invidious_details), accent) { detailVideo = video }
-                        if (section == YoutubeSection.HISTORY) YoutubeButton(stringResource(R.string.invidious_remove), accent) { mutate { it.removeHistory(video.id) } }
+                        if (section == YoutubeSection.HISTORY) YoutubeButton(stringResource(R.string.invidious_remove), accent,
+                            enabled = !remoteHistoryBusy && !remoteHistoryLoading && !remoteHistoryError) {
+                            if (remoteHistory != null) mutateRemoteHistory(video.id) else mutate { it.removeHistory(video.id) }
+                        }
                         if (section == YoutubeSection.PLAYLIST) YoutubeButton(stringResource(R.string.invidious_remove), accent) {
                             val id = playlistId
                             mutate { if (id == null) it.removeLater(video.id) else it.removeFromPlaylist(id, video.id) }
@@ -406,7 +460,10 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
         onClose = { creatingPlaylist = false }, onCreate = { name -> mutate { it.createPlaylist(name) }; creatingPlaylist = false })
     if (confirmClear) YoutubeAlertDialog(accent = accent, onDismissRequest = { confirmClear = false },
         title = { Text(stringResource(R.string.invidious_clear_history)) },
-        confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.copy(history = emptyList()) }; confirmClear = false } },
+        confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) {
+            if (remoteHistory != null) mutateRemoteHistory(null) else mutate { it.copy(history = emptyList()) }
+            confirmClear = false
+        } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmClear = false } })
     confirmDelete?.let { id -> YoutubeAlertDialog(accent = accent, onDismissRequest = { confirmDelete = null },
         title = { Text(stringResource(R.string.invidious_delete_playlist)) },
@@ -425,7 +482,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
     }
     selectedVideo?.let { video ->
         if (provider != null && currentProfile.canOpenYoutube && (library != null || libraryError)) {
-            val initialPosition = remember(video.id) { library?.history?.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+            val initialPosition = remember(video.id) { if (remoteHistory != null) 0L else library?.history?.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
             YoutubeNativePlayerDialog(
                 provider = provider,
                 video = video,
@@ -439,7 +496,13 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, onNavi
                 allowComments = !currentProfile.isKidsProfile,
                 sponsorCategories = if (currentProfile.isKidsProfile) inheritedSponsorCategories
                     else library?.sponsorCategories ?: defaultYoutubeSponsorCategories,
-                onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
+                onCheckpoint = { resume, first ->
+                    if (remoteHistory == null) store.recordPlayback(video, resume, first)
+                    else if (first) remoteHistory.recordStarted(video.id) {
+                        remoteHistoryWriteError = true
+                        android.widget.Toast.makeText(context.applicationContext, R.string.directfin_history_write_failed, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                },
             )
         }
     }

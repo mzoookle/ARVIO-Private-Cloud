@@ -186,10 +186,10 @@ fun SearchScreen(
     // Never borrow another profile's connection while navigation state is restoring.
     val youtubeSelection = YoutubeNavigation.selection?.takeIf { it.profileId == currentProfile?.id && !it.loading }
     val directfinConnection = youtubeSelection?.directfin?.takeIf {
-        youtubeSelection?.directfinSelected == true && currentProfile?.isKidsProfile == false && kidsFilterState.level == null
+        youtubeSelection?.canUseDirectfinAccount == true && currentProfile?.isKidsProfile == false && kidsFilterState.level == null
     }
-    val directfinProvider = remember(directfinConnection) {
-        directfinConnection?.let { InvidiousYoutubeProvider(it) }
+    val directfinProvider = remember(directfinConnection, youtubeSelection?.profileId) {
+        directfinConnection?.let { InvidiousYoutubeProvider(it, accountProfileId = youtubeSelection?.profileId) }
     }
     val youtubeRoute = searchYoutubeRoute(currentProfile, kidsFilterState.level, youtubeSelection?.baseUrl.orEmpty(),
         directfinSelected = youtubeSelection == null || youtubeSelection.directfinSelected,

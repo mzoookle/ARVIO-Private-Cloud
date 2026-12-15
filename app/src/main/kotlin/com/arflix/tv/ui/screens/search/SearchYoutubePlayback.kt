@@ -46,6 +46,8 @@ internal fun SearchYoutubePlayback(
     onClose: () -> Unit,
 ) = key(provider, video.id, profileId) {
     val context = LocalContext.current
+    val remoteHistory = (provider as? com.arflix.tv.youtube.InvidiousYoutubeProvider)?.accountHistory
+        ?.takeIf { allowComments && it.profileId == profileId }
     val store = remember(context.applicationContext, profileId) { YoutubeLibraryStore(context, profileId) }
     val library by produceState<YoutubeLibrary?>(initialValue = null, key1 = store) {
         store.library.catch {
@@ -79,7 +81,8 @@ internal fun SearchYoutubePlayback(
             }
         }
     } else {
-        val initialPosition = remember(video.id) { loaded.history.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+        // Directfin currently stores IDs, not positions; never resume from another backend's library.
+        val initialPosition = remember(video.id) { if (remoteHistory != null) 0L else loaded.history.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
         YoutubeNativePlayerDialog(
             provider = provider,
             video = video,
@@ -92,7 +95,12 @@ internal fun SearchYoutubePlayback(
             sponsorOrigin = sponsorOrigin,
             allowComments = allowComments,
             sponsorCategories = loaded.sponsorCategories ?: defaultYoutubeSponsorCategories,
-            onCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) },
+            onCheckpoint = { resume, first ->
+                if (remoteHistory == null) store.recordPlayback(video, resume, first)
+                else if (first) remoteHistory.recordStarted(video.id) {
+                    Toast.makeText(context.applicationContext, R.string.directfin_history_write_failed, Toast.LENGTH_SHORT).show()
+                }
+            },
         )
     }
 }

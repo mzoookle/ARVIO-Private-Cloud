@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directfin_history_source">History shared with your Directfin account</string>
+    <string name="directfin_history_refresh">Refresh history</string>
+    <string name="directfin_history_load_failed">Could not load Directfin history. Retry when connected.</string>
+    <string name="directfin_history_write_failed">Could not complete the Directfin history update. Refresh to check the current history.</string>
+</resources>

@@ -4,10 +4,13 @@ import android.content.Context
 import android.util.Log
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.arflix.tv.di.RepositoryAccessEntryPoint
+import dagger.hilt.android.EntryPointAccessors
 import com.arflix.tv.util.SecureStorage
 import com.arflix.tv.util.settingsDataStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
@@ -24,9 +27,15 @@ internal data class YoutubeDeviceSelection(
     val directfinSelected: Boolean = false,
     val directfin: DirectfinYoutubeConnection? = null,
     val loading: Boolean = false,
+    // The active profile owns presentation/library state; the connection can belong to a parent.
+    val ownerProfileId: String? = profileId,
 ) {
     // Missing/undecryptable Directfin credentials fail closed instead of falling back to Invidious.
     val baseUrl: String get() = if (directfinSelected) directfin?.origin.orEmpty() else invidiousOrigin
+    val inherited: Boolean get() = ownerProfileId != null && ownerProfileId != profileId
+    // Future account clients must check this, not just whether an API key is available.
+    val canUseDirectfinAccount: Boolean get() = !loading && profileId != null &&
+        ownerProfileId == profileId && directfinSelected && directfin != null
 }
 
 private fun decryptConnection(profileId: String, raw: String?): DirectfinYoutubeConnection? {
@@ -39,17 +48,29 @@ private fun decryptConnection(profileId: String, raw: String?): DirectfinYoutube
     }.getOrNull()
 }
 
-internal fun observeYoutubeDeviceSelection(context: Context, profileId: String?): Flow<YoutubeDeviceSelection> =
-    context.applicationContext.settingsDataStore.data.map { prefs ->
-        val standalone = profileId?.let {
-            profileYoutubeOrigin(prefs[profileYoutubeOriginKey(it)], prefs[YoutubeConfigKey])
-        }.orEmpty()
-        standalone to profileId?.let { prefs[deviceKey(it)] }
-    }.distinctUntilChanged().map { (invidious, encrypted) ->
-        val connection = profileId?.let { decryptConnection(it, encrypted) }
-        Log.i(diagnosticTag, "Restore: profilePresent=${profileId != null} recordPresent=${encrypted != null} credentialReadable=${connection != null} standaloneConfigured=${invidious.isNotEmpty()}")
-        YoutubeDeviceSelection(profileId, invidious, encrypted != null, connection)
-    }.flowOn(Dispatchers.IO)
+private data class DeviceConnectionRecord(val ownerId: String, val standalone: String, val encrypted: String?)
+
+internal fun observeYoutubeDeviceSelection(context: Context, profileId: String?): Flow<YoutubeDeviceSelection> {
+    val app = context.applicationContext
+    val profiles = EntryPointAccessors.fromApplication(app, RepositoryAccessEntryPoint::class.java)
+        .profileRepository().profiles
+    return combine(profiles, app.settingsDataStore.data) { all, prefs ->
+        youtubeConnectionOwners(profileId, all).map { ownerId ->
+            DeviceConnectionRecord(ownerId,
+                profileYoutubeOrigin(prefs[profileYoutubeOriginKey(ownerId)], prefs[YoutubeConfigKey]),
+                prefs[deviceKey(ownerId)])
+        }
+    }.distinctUntilChanged().map { records ->
+        val selected = resolveYoutubeDeviceSelection(profileId, records.map { it.ownerId }) { ownerId ->
+            val record = records.first { it.ownerId == ownerId }
+            val connection = decryptConnection(ownerId, record.encrypted)
+            YoutubeDeviceSelection(ownerId, record.standalone, record.encrypted != null, connection)
+        }
+        Log.i(diagnosticTag, "Restore: profilePresent=${profileId != null} inherited=${selected.inherited} configured=${selected.baseUrl.isNotEmpty()} directfin=${selected.directfinSelected}")
+        selected
+    }.distinctUntilChanged { before, after -> sameYoutubeDeviceSelection(before, after) }
+        .flowOn(Dispatchers.IO)
+}
 
 /** One transaction: never publish the old standalone origin after removing a Directfin key. */
 internal suspend fun saveProfileStandaloneYoutube(context: Context, profileId: String, origin: String) {

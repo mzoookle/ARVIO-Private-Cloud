@@ -1,0 +1,8 @@
+# Phase 3a.0b — Kids connection inheritance
+
+- Adult profiles keep independent device-local connection settings. The first usable adult connection in the repository's persisted profile order supplies the child's connection when the parent has enabled the existing Allow YouTube permission.
+- A legacy standalone default from Phase 3a.0a counts as a configured connection. An explicit disabled standalone override or unreadable Directfin record is skipped for children; an unreadable record never falls back to the same adult's standalone URL.
+- The active profile ID always stays the child's ID. The connection owner ID is separate. SponsorBlock origin and categories follow that exact owner, while the existing local library and player defaults remain keyed to the active profile ID.
+- No inherited key is persisted under the child's ID; settings remain adult-only. Directfin account endpoints are not implemented in ARVIO yet. Future adult account clients must require `canUseDirectfinAccount` and bind sessions to the active profile and actual credential. A full parent API key is still a full server credential, so this is application-level isolation, not a server-side restricted token.
+- The dedicated YouTube tab is unrestricted by age, as it was with standalone Invidious, and requires explicit parental permission. Legacy age-filtered global Kids search is unchanged; it never uses the inherited unrestricted provider.
+- Validate profile switches, inherited parent changes, deletion/reordering, permission toggles, local child history/subscriptions/playlists, independent playback defaults, SponsorBlock, and Mobile/TV. No server or Cloud schema changes.

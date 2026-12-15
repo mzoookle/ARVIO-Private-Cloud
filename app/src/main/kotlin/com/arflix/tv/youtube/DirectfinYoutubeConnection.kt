@@ -29,6 +29,31 @@ internal class DirectfinYoutubeConnection(rawOrigin: String, private val apiKey:
         return request(url, "application/json")
     }
 
+    /** A separate session for the private Directfin account API. No key in URLs. */
+    internal fun historyLoginRequest(): Request {
+        val url = base.newBuilder().addPathSegment("login").addQueryParameter("type", "invidious").build()
+        val form = okhttp3.FormBody.Builder().add("email", "directfin").add("password", apiKey).build()
+        return request(url, "application/json").newBuilder().post(form).build()
+    }
+
+    internal fun historyRequest(method: String, videoId: String?, page: Int?, sid: String): Request {
+        require(validDirectfinHistorySid(sid))
+        require(when (method) {
+            "GET" -> videoId == null && page != null && page in 1..10
+            "POST", "DELETE" -> page == null && videoId != null && youtubeVideoId.matches(videoId) && !directfinLocalVideo(videoId)
+            else -> false
+        })
+        val builder = base.newBuilder().addPathSegments("api/v1/auth/history")
+        videoId?.let { builder.addPathSegment(it) }
+        page?.let { builder.addQueryParameter("page", it.toString()).addQueryParameter("max_results", "200") }
+        val req = request(builder.build(), "application/json").newBuilder().header("Cookie", "SID=$sid")
+        return when (method) {
+            "POST" -> req.post(okhttp3.FormBody.Builder().build()).build()
+            "DELETE" -> req.delete().build()
+            else -> req.get().build()
+        }
+    }
+
     // For the next UI increment: use a dedicated no-redirect image client and
     // account-isolated/no-disk-cache requests; never put the key into an image URL.
     fun thumbnailRequest(videoId: String): Request {
