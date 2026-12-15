@@ -120,6 +120,120 @@ internal class DirectfinYoutubeHistory(private val connection: DirectfinYoutubeC
         for (id in snapshot) request("DELETE", id)
     }
 
+    // Account subscriptions share the existing origin-bound SID and mutex.
+    private suspend fun <T> subscriptionRequest(method: String, channelId: String? = null,
+                                                feed: Boolean = false, read: (Response) -> T): T {
+        repeat(2) { attempt ->
+            val token = sid ?: login().also { sid = it }
+            try {
+                return execute(connection.subscriptionRequest(method, channelId, feed, token)) { response ->
+                    if (response.code != (if (method == "GET") 200 else 204))
+                        throw DirectfinConnectionHttpException(response.code)
+                    read(response)
+                }
+            } catch (e: DirectfinConnectionHttpException) {
+                if (e.status != 401 || attempt != 0) throw e
+                sid = null
+            }
+        }
+        throw IOException("Directfin subscription session unavailable")
+    }
+
+    private fun subscriptionBody(response: Response): String {
+        val source = response.body?.source() ?: throw IOException("Missing Directfin subscription response")
+        if (source.request(2L * 1024 * 1024 + 1)) throw IOException("Directfin subscription response too large")
+        return source.readUtf8()
+    }
+
+    suspend fun subscriptions(): List<YoutubeChannel> = lock.withLock {
+        subscriptionRequest("GET") { parseDirectfinSubscriptions(subscriptionBody(it)) }
+    }
+
+    suspend fun setSubscribed(id: String, subscribed: Boolean) = lock.withLock {
+        subscriptionRequest(if (subscribed) "POST" else "DELETE", id) { Unit }
+    }
+
+    suspend fun subscriptionFeed(): DirectfinSubscriptionFeed = lock.withLock {
+        subscriptionRequest("GET", feed = true) {
+            parseDirectfinSubscriptionFeed(subscriptionBody(it), it.header("X-Directfin-Feed-Partial") == "true")
+        }
+    }
+
+    // Watch Later is a separate server collection, not a named playlist.
+    private suspend fun <T> watchLaterRequest(method: String, videoId: String? = null, read: (Response) -> T): T {
+        repeat(2) { attempt ->
+            val token = sid ?: login().also { sid = it }
+            try {
+                return execute(connection.watchLaterRequest(method, videoId, token)) { response ->
+                    if (response.code != (if (method == "GET") 200 else 204))
+                        throw DirectfinConnectionHttpException(response.code)
+                    read(response)
+                }
+            } catch (e: DirectfinConnectionHttpException) {
+                if (e.status != 401 || attempt != 0) throw e
+                sid = null
+            }
+        }
+        throw IOException("Directfin Watch Later session unavailable")
+    }
+
+    suspend fun watchLater(): List<YoutubeVideo> = lock.withLock {
+        watchLaterRequest("GET") { response ->
+            val source = response.body?.source() ?: throw IOException("Missing Watch Later response")
+            if (source.request(2L * 1024 * 1024 + 1)) throw IOException("Watch Later response too large")
+            parseDirectfinWatchLater(source.readUtf8())
+        }
+    }
+
+    suspend fun setWatchLater(id: String, saved: Boolean) = lock.withLock {
+        watchLaterRequest(if (saved) "PUT" else "DELETE", id) { Unit }
+    }
+
+    // Never retry ambiguous POSTs: a lost response may already have created an entry.
+    private suspend fun <T> playlistRequest(method: String, id: String? = null, entryId: String? = null,
+        body: okhttp3.RequestBody? = null, read: (Response) -> T): T {
+        repeat(2) { attempt ->
+            val token = sid ?: login().also { sid = it }
+            try {
+                return execute(connection.playlistRequest(method, id, entryId, token, body)) { response ->
+                    val expected = when (method) { "POST" -> 201; "DELETE" -> 204; else -> 200 }
+                    if (response.code != expected) throw DirectfinConnectionHttpException(response.code)
+                    read(response)
+                }
+            } catch (e: DirectfinConnectionHttpException) {
+                if (e.status != 401 || attempt != 0) throw e
+                sid = null
+            }
+        }
+        throw IOException("Directfin playlist session unavailable")
+    }
+
+    suspend fun playlists(): List<DirectfinYoutubePlaylist> = lock.withLock {
+        playlistRequest("GET") { response ->
+            val source = response.body?.source() ?: throw IOException("Missing playlists")
+            if (source.request(16L * 1024 * 1024 + 1)) throw IOException("Playlist response too large")
+            parseDirectfinPlaylists(source.readUtf8())
+        }
+    }
+    suspend fun createPlaylist(title: String) = lock.withLock {
+        playlistRequest("POST", body = directfinPlaylistTitleBody(title, true)) { Unit }
+    }
+    suspend fun renamePlaylist(id: String, title: String) = lock.withLock {
+        playlistRequest("PATCH", id, body = directfinPlaylistTitleBody(title, false)) { Unit }
+    }
+    suspend fun addPlaylistVideo(id: String, videoId: String) = lock.withLock {
+        playlistRequest("POST", id, body = directfinPlaylistVideoBody(videoId)) { Unit }
+    }
+    suspend fun removePlaylistEntry(id: String, entryId: String) = lock.withLock {
+        playlistRequest("DELETE", id, entryId) { Unit }
+    }
+    suspend fun deleteRemotePlaylist(id: String) = lock.withLock {
+        playlistRequest("DELETE", id) { Unit }
+    }
+    suspend fun reorderRemotePlaylist(id: String, expected: List<String>, order: List<String>) = lock.withLock {
+        playlistRequest("PUT", id, body = directfinPlaylistOrderBody(expected, order)) { Unit }
+    }
+
     // Same per-credential SID and serialized mutation path as the legacy history API.
     private suspend fun progressRequest(method: String, id: String,
                                         body: okhttp3.RequestBody? = null): DirectfinProgress? {

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directfin_playlists_source">Private playlists from Directfin</string>
+    <string name="directfin_playlists_failed">Directfin playlist request failed. Refresh to check current playlists.</string>
+    <string name="directfin_local_watch_later">Watch Later (ARVIO)</string>
+    <string name="directfin_all_playlists">All playlists</string>
+    <string name="directfin_rename_playlist">Rename playlist</string>
+    <string name="directfin_playlist_already_added">Already in %1$s</string>
+    <string name="directfin_remote_playlist_guard">Deletion and reordering require a video-only playlist and updated Directfin server. Playlists containing local music are protected.</string>
+    <string name="directfin_playlist_move_up">Move up</string>
+    <string name="directfin_playlist_move_down">Move down</string>
+    <string name="directfin_playlist_delete_confirm">Delete “%1$s” and its playlist entries from your Directfin account? This does not delete the media files.</string>
+</resources>

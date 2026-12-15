@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directfin_subscriptions_source">Subscriptions and latest uploads from Directfin</string>
+    <string name="directfin_subscriptions_failed">Could not load Directfin subscriptions. Refresh to retry.</string>
+    <string name="directfin_subscription_write_failed">Directfin subscription request failed. Refresh to check current subscriptions.</string>
+    <string name="directfin_feed_failed">Directfin latest uploads unavailable. Refresh to retry.</string>
+    <string name="directfin_feed_partial">Some channels could not be refreshed. Latest uploads may be incomplete.</string>
+</resources>

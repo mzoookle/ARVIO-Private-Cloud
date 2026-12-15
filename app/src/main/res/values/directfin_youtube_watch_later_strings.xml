@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directfin_watch_later_source">Watch Later from Directfin</string>
+    <string name="directfin_watch_later_failed">Directfin Watch Later request failed. Refresh to check current saved videos.</string>
+</resources>

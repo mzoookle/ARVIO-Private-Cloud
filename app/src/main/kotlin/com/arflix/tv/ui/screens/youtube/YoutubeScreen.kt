@@ -152,21 +152,135 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
             finally { remoteHistoryBusy = false; remoteHistoryRequest++ }
         }
     }
-    val subscriptions = library?.subscriptions.orEmpty()
+    // Only adult own-account providers have accountHistory. Never fall back to local data on an account error.
+    val remoteAccount = remoteHistory
+    var remoteWatchLater by remember(remoteAccount) { mutableStateOf<List<YoutubeVideo>?>(null) }
+    var watchLaterLoading by remember(remoteAccount) { mutableStateOf(false) }
+    var watchLaterBusy by remember(remoteAccount) { mutableStateOf(false) }
+    var watchLaterError by remember(remoteAccount) { mutableStateOf(false) }
+    var watchLaterWriteError by remember(remoteAccount) { mutableStateOf(false) }
+    var watchLaterRequest by remember(remoteAccount) { mutableIntStateOf(0) }
+    val canChangeWatchLater = remoteWatchLater != null && !watchLaterLoading && !watchLaterBusy && !watchLaterError
+    fun setRemoteWatchLater(id: String, saved: Boolean) {
+        val account = remoteAccount ?: return
+        if (!canChangeWatchLater || watchLaterBusy || !youtubeVideoId.matches(id) || directfinLocalVideo(id)) return
+        watchLaterBusy = true; watchLaterWriteError = false
+        scope.launch {
+            try { account.setWatchLater(id, saved) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { watchLaterWriteError = true }
+            finally { remoteWatchLater = null; watchLaterBusy = false; watchLaterRequest++ }
+        }
+    }
+    LaunchedEffect(remoteAccount, section, playlistId, detailVideo, watchLaterRequest, watchLaterBusy) {
+        val account = remoteAccount ?: return@LaunchedEffect
+        if (watchLaterBusy || (detailVideo == null && (section != YoutubeSection.PLAYLIST || playlistId != null))) return@LaunchedEffect
+        watchLaterLoading = true; watchLaterError = false; remoteWatchLater = null
+        try { remoteWatchLater = account.watchLater() }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { watchLaterError = true }
+        finally { watchLaterLoading = false }
+    }
+    var remotePlaylists by remember(remoteAccount) { mutableStateOf(emptyList<DirectfinYoutubePlaylist>()) }
+    var remotePlaylistId by remember(remoteAccount) { mutableStateOf<String?>(null) }
+    var remotePlaylistRename by remember(remoteAccount) { mutableStateOf<String?>(null) }
+    var remotePlaylistCreate by remember(remoteAccount) { mutableStateOf(false) }
+    var remotePlaylistDelete by remember(remoteAccount) { mutableStateOf<String?>(null) }
+    var playlistReady by remember(remoteAccount) { mutableStateOf(false) }
+    var playlistLoading by remember(remoteAccount) { mutableStateOf(false) }
+    var playlistBusy by remember(remoteAccount) { mutableStateOf(false) }
+    var playlistError by remember(remoteAccount) { mutableStateOf(false) }
+    var playlistWriteError by remember(remoteAccount) { mutableStateOf(false) }
+    var playlistRequest by remember(remoteAccount) { mutableIntStateOf(0) }
+    val canChangePlaylists = playlistReady && !playlistLoading && !playlistBusy && !playlistError
+    fun mutatePlaylist(change: suspend (DirectfinYoutubeHistory) -> Unit) {
+        val account = remoteAccount ?: return
+        if (!canChangePlaylists) return
+        playlistBusy = true; playlistWriteError = false
+        scope.launch {
+            try { change(account) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { playlistWriteError = true }
+            finally { playlistReady = false; playlistBusy = false; playlistRequest++ }
+        }
+    }
+    LaunchedEffect(remoteAccount, section, detailVideo, playlistRequest, playlistBusy) {
+        val account = remoteAccount ?: return@LaunchedEffect
+        if (playlistBusy || (section != YoutubeSection.PLAYLISTS && detailVideo == null)) return@LaunchedEffect
+        playlistLoading = true; playlistError = false; playlistReady = false
+        try {
+            val rows = account.playlists()
+            remotePlaylists = rows
+            if (remotePlaylistId != null && rows.none { it.id == remotePlaylistId }) remotePlaylistId = null
+            playlistReady = true
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { remotePlaylists = emptyList(); playlistError = true }
+        finally { playlistLoading = false }
+    }
+    var remoteSubscriptions by remember(remoteAccount) { mutableStateOf(emptyList<YoutubeChannel>()) }
+    var subscriptionsReady by remember(remoteAccount) { mutableStateOf(false) }
+    var subscriptionsLoading by remember(remoteAccount) { mutableStateOf(false) }
+    var subscriptionsError by remember(remoteAccount) { mutableStateOf(false) }
+    var subscriptionWriteError by remember(remoteAccount) { mutableStateOf(false) }
+    var subscriptionBusy by remember(remoteAccount) { mutableStateOf(false) }
+    var subscriptionRequest by remember(remoteAccount) { mutableIntStateOf(0) }
+    val subscriptions = if (remoteAccount != null) remoteSubscriptions else library?.subscriptions.orEmpty()
+    val canChangeSubscriptions = if (remoteAccount != null)
+        subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy else library != null
+    fun setSubscription(entry: YoutubeChannel, subscribed: Boolean) {
+        if (!canChangeSubscriptions || !youtubeChannelId.matches(entry.id)) return
+        if (remoteAccount == null) {
+            mutate { current -> if (current.subscriptions.any { it.id == entry.id } != subscribed) current.toggleSubscription(entry) else current }
+            return
+        }
+        if (directfinLocalChannel(entry.id)) return
+        subscriptionBusy = true; subscriptionWriteError = false
+        scope.launch {
+            try { remoteAccount.setSubscribed(entry.id, subscribed) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { subscriptionWriteError = true }
+            finally {
+                subscriptionsReady = false
+                subscriptionBusy = false
+                subscriptionRequest++
+            }
+        }
+    }
+    LaunchedEffect(remoteAccount, section, detailVideo, subscriptionRequest, subscriptionBusy) {
+        val account = remoteAccount ?: return@LaunchedEffect
+        if (subscriptionBusy || (detailVideo == null && section !in setOf(YoutubeSection.FEED, YoutubeSection.SUBSCRIPTIONS, YoutubeSection.CHANNEL))) return@LaunchedEffect
+        subscriptionsLoading = true; subscriptionsError = false
+        try {
+            remoteSubscriptions = account.subscriptions()
+            subscriptionsReady = true
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { subscriptionsError = true; subscriptionsReady = false; remoteSubscriptions = emptyList() }
+        finally { subscriptionsLoading = false }
+    }
     var feed by remember(provider, subscriptions) { mutableStateOf(YoutubeFeed()) }
     var feedLoading by remember(provider, subscriptions) { mutableStateOf(false) }
     var feedLoaded by remember(provider, subscriptions) { mutableStateOf(false) }
     var feedLoadedAt by remember(provider, subscriptions) { mutableLongStateOf(0L) }
-    var feedRequest by remember { mutableIntStateOf(0) }
-    LaunchedEffect(provider, subscriptions, section, feedRequest) {
+    var feedRequest by remember(provider) { mutableIntStateOf(0) }
+    var remoteFeedPartial by remember(provider, subscriptions) { mutableStateOf(false) }
+    var remoteFeedError by remember(provider, subscriptions) { mutableStateOf(false) }
+    LaunchedEffect(provider, subscriptions, section, feedRequest, subscriptionsReady, subscriptionBusy, subscriptionsLoading) {
         if (section != YoutubeSection.FEED || provider == null) return@LaunchedEffect
-        if (feedLoaded && android.os.SystemClock.elapsedRealtime() - feedLoadedAt < 90_000L) return@LaunchedEffect
-        feedLoading = true
+        if (remoteAccount != null && (!subscriptionsReady || subscriptionBusy || subscriptionsLoading)) return@LaunchedEffect
+        if (remoteAccount == null && feedLoaded && android.os.SystemClock.elapsedRealtime() - feedLoadedAt < 90_000L) return@LaunchedEffect
+        feedLoading = true; remoteFeedError = false
         try {
-            loadYoutubeFeed(subscriptions, { provider.channelVideos(it) }) { feed = it }
+            if (remoteAccount != null) {
+                val result = remoteAccount.subscriptionFeed()
+                val allowed = subscriptions.map { it.id }.toSet()
+                feed = YoutubeFeed(result.videos.filter { it.authorId in allowed })
+                remoteFeedPartial = result.partial
+            } else loadYoutubeFeed(subscriptions, { provider.channelVideos(it) }) { feed = it }
             feedLoadedAt = android.os.SystemClock.elapsedRealtime()
             feedLoaded = true
-        } finally { feedLoading = false }
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { remoteFeedError = true; feed = YoutubeFeed(); remoteFeedPartial = false; feedLoaded = false }
+        finally { feedLoading = false }
     }
     LaunchedEffect(provider, section, channel, channelRequest) {
         val active = channel ?: return@LaunchedEffect
@@ -310,10 +424,29 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
             val local = library
             val displayedHistory = if (remoteHistory != null) remoteVideos else local?.history.orEmpty()
             val historyById = if (remoteHistory != null) emptyMap() else local?.history.orEmpty().associateBy { it.id }
+            if (remoteAccount != null && section in setOf(YoutubeSection.FEED, YoutubeSection.SUBSCRIPTIONS, YoutubeSection.CHANNEL)) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.directfin_subscriptions_source), color = Color.LightGray)
+                    if (subscriptionsLoading || subscriptionBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
+                    if (subscriptionsError) Text(stringResource(R.string.directfin_subscriptions_failed), color = MaterialTheme.colorScheme.error)
+                    if (subscriptionWriteError) Text(stringResource(R.string.directfin_subscription_write_failed), color = MaterialTheme.colorScheme.error)
+                    YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !subscriptionsLoading && !subscriptionBusy && !feedLoading) {
+                        feedLoaded = false; subscriptionWriteError = false; subscriptionRequest++; feedRequest++
+                    }
+                }
+            }
             if (section == YoutubeSection.FEED) item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.invidious_subscription_feed), color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
+                    if (remoteAccount != null) {
+                        if (feedLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
+                        if (remoteFeedError) Text(stringResource(R.string.directfin_feed_failed), color = MaterialTheme.colorScheme.error)
+                        if (remoteFeedPartial) Text(stringResource(R.string.directfin_feed_partial), color = Color.LightGray)
+                        if (subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy) {
+                            if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
+                            else if (feedLoaded && feed.videos.isEmpty() && !remoteFeedPartial) Text(stringResource(R.string.youtube_no_results), color = Color.LightGray)
+                        }
+                    } else if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
                     else {
                         YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !feedLoading && provider != null) {
                             provider?.clearMetadataCache(); feedLoaded = false; feedRequest++
@@ -327,19 +460,75 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                     }
                 }
             }
-            if (section == YoutubeSection.SUBSCRIPTIONS && local != null) {
+            if (section == YoutubeSection.SUBSCRIPTIONS && (local != null || remoteAccount != null)) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Text(stringResource(R.string.invidious_subscriptions), color = Color.White, style = MaterialTheme.typography.titleLarge)
-                    if (local.subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
+                    if (subscriptions.isEmpty() && (remoteAccount == null || (subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy))) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
                 }
-                items(local.subscriptions, key = { "channel-${it.id}" }) { entry ->
+                items(subscriptions, key = { "channel-${it.id}" }) { entry ->
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         YoutubeButton(entry.name.ifBlank { entry.id }, accent) { showChannel(entry) }
-                        YoutubeButton(stringResource(R.string.invidious_unsubscribe), accent) { mutate { it.toggleSubscription(entry) } }
+                        YoutubeButton(stringResource(R.string.invidious_unsubscribe), accent, enabled = canChangeSubscriptions) { setSubscription(entry, false) }
                     }
                 }
             }
-            if (section == YoutubeSection.PLAYLISTS && local != null) {
+            if (section == YoutubeSection.PLAYLISTS && remoteAccount != null) {
+                val active = remotePlaylists.firstOrNull { it.id == remotePlaylistId }
+                item(span = { GridItemSpan(maxLineSpan) }) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(stringResource(R.string.directfin_playlists_source), color = Color.LightGray)
+                        if (playlistLoading || playlistBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
+                        if (playlistError || playlistWriteError) Text(stringResource(R.string.directfin_playlists_failed), color = MaterialTheme.colorScheme.error)
+                        YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !playlistLoading && !playlistBusy) {
+                            playlistWriteError = false; playlistRequest++
+                        }
+                        if (active == null) {
+                            YoutubeButton(stringResource(R.string.invidious_watch_later), accent) { playlistId = null; section = YoutubeSection.PLAYLIST }
+                            YoutubeButton(stringResource(R.string.invidious_new_playlist), accent, enabled = canChangePlaylists && remotePlaylists.size < 32) { remotePlaylistCreate = true }
+                        } else {
+                            YoutubeButton(stringResource(R.string.directfin_all_playlists), accent) { remotePlaylistId = null }
+                            Text(active.title, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                            YoutubeButton(stringResource(R.string.directfin_rename_playlist), accent, enabled = canChangePlaylists) { remotePlaylistRename = active.id }
+                            Text(stringResource(R.string.directfin_remote_playlist_guard), color = Color.LightGray)
+                            YoutubeButton(stringResource(R.string.invidious_delete_playlist), accent,
+                                enabled = canChangePlaylists && !active.hasHiddenEntries) { remotePlaylistDelete = active.id }
+                            if (playlistReady && active.entries.isEmpty()) Text(stringResource(R.string.invidious_playlist_empty), color = Color.LightGray)
+                        }
+                    }
+                }
+                if (playlistReady && !playlistError && !playlistLoading && !playlistBusy) {
+                    if (active == null) items(remotePlaylists, key = { "df-playlist-${it.id}" }) { row ->
+                        YoutubeButton("${row.title} (${row.entries.size})", accent) { remotePlaylistId = row.id }
+                    }
+                    else items(active.entries, key = { "df-entry-${it.id}" }) { entry ->
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            selection?.directfin?.let { connection ->
+                                DirectfinYoutubeThumbnail(connection, entry.video.id, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                            }
+                            YoutubeButton(entry.video.title, accent) { selectedVideo = entry.video }
+                            Text(entry.video.author, color = Color.LightGray)
+                            YoutubeButton(stringResource(R.string.invidious_details), accent) { detailVideo = entry.video }
+                            YoutubeButton(stringResource(R.string.invidious_remove), accent, enabled = canChangePlaylists) {
+                                mutatePlaylist { it.removePlaylistEntry(active.id, entry.id) }
+                            }
+                            val expected = active.entries.map { it.id }
+                            val up = moveDirectfinPlaylistEntry(expected, entry.id, -1)
+                            val down = moveDirectfinPlaylistEntry(expected, entry.id, 1)
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                YoutubeButton(stringResource(R.string.directfin_playlist_move_up), accent,
+                                    enabled = canChangePlaylists && !active.hasHiddenEntries && up != null) {
+                                    up?.let { order -> mutatePlaylist { it.reorderRemotePlaylist(active.id, expected, order) } }
+                                }
+                                YoutubeButton(stringResource(R.string.directfin_playlist_move_down), accent,
+                                    enabled = canChangePlaylists && !active.hasHiddenEntries && down != null) {
+                                    down?.let { order -> mutatePlaylist { it.reorderRemotePlaylist(active.id, expected, order) } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (section == YoutubeSection.PLAYLISTS && remoteAccount == null && local != null) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         YoutubeButton(stringResource(R.string.invidious_watch_later), accent) { playlistId = null; section = YoutubeSection.PLAYLIST }
@@ -357,9 +546,9 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(channel?.name.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleLarge)
                     channel?.let { entry ->
-                        val subscribed = local?.subscriptions?.any { it.id == entry.id } == true
+                        val subscribed = subscriptions.any { it.id == entry.id }
                         YoutubeButton(stringResource(if (subscribed) R.string.invidious_unsubscribe else R.string.invidious_subscribe), accent,
-                            enabled = local != null && (subscribed || local.subscriptions.size < 200)) { mutate { it.toggleSubscription(entry) } }
+                            enabled = canChangeSubscriptions && (remoteAccount != null || subscribed || subscriptions.size < 200)) { setSubscription(entry, !subscribed) }
                     }
                     if (channelLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
                     if (channelError) {
@@ -389,16 +578,30 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                 }
             }
             val activePlaylist = local?.playlists?.firstOrNull { it.id == playlistId }
-            if (section == YoutubeSection.PLAYLIST && local != null) item(span = { GridItemSpan(maxLineSpan) }) {
+            if (section == YoutubeSection.PLAYLIST && remoteAccount != null && playlistId == null) item(span = { GridItemSpan(maxLineSpan) }) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(stringResource(R.string.invidious_watch_later), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                    Text(stringResource(R.string.directfin_watch_later_source), color = Color.LightGray)
+                    if (watchLaterLoading || watchLaterBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
+                    if (watchLaterError || watchLaterWriteError) Text(stringResource(R.string.directfin_watch_later_failed), color = MaterialTheme.colorScheme.error)
+                    YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !watchLaterLoading && !watchLaterBusy) {
+                        watchLaterWriteError = false; watchLaterRequest++
+                    }
+                    if (canChangeWatchLater && remoteWatchLater?.isEmpty() == true) Text(stringResource(R.string.invidious_playlist_empty), color = Color.LightGray)
+                }
+            }
+            if (section == YoutubeSection.PLAYLIST && remoteAccount == null && local != null) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(if (playlistId == null) stringResource(R.string.invidious_watch_later) else activePlaylist?.name.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleLarge)
                 if ((if (playlistId == null) local.watchLater else activePlaylist?.videos.orEmpty()).isEmpty()) Text(stringResource(R.string.invidious_playlist_empty), color = Color.LightGray)
             }
             val visibleVideos = when (section) {
                 YoutubeSection.SEARCH -> if (!loading && error == null) videos else emptyList()
-                YoutubeSection.FEED -> feed.videos
+                YoutubeSection.FEED -> if (remoteAccount != null && (!subscriptionsReady || subscriptionsLoading || subscriptionBusy || subscriptionsError)) emptyList() else feed.videos
                 YoutubeSection.CHANNEL -> channelVideos
                 YoutubeSection.HISTORY -> displayedHistory
-                YoutubeSection.PLAYLIST -> if (playlistId == null) local?.watchLater.orEmpty() else activePlaylist?.videos.orEmpty()
+                YoutubeSection.PLAYLIST -> if (remoteAccount != null) {
+                    if (playlistId == null && canChangeWatchLater) remoteWatchLater.orEmpty() else emptyList()
+                } else if (playlistId == null) local?.watchLater.orEmpty() else activePlaylist?.videos.orEmpty()
                 else -> emptyList()
             }
             if (provider != null) {
@@ -431,9 +634,12 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                             enabled = !remoteHistoryBusy && !remoteHistoryLoading && !remoteHistoryError) {
                             if (remoteHistory != null) mutateRemoteHistory(video.id) else mutate { it.removeHistory(video.id) }
                         }
-                        if (section == YoutubeSection.PLAYLIST) YoutubeButton(stringResource(R.string.invidious_remove), accent) {
+                        if (section == YoutubeSection.PLAYLIST) YoutubeButton(stringResource(R.string.invidious_remove), accent,
+                            enabled = remoteAccount == null || canChangeWatchLater) {
                             val id = playlistId
-                            mutate { if (id == null) it.removeLater(video.id) else it.removeFromPlaylist(id, video.id) }
+                            if (remoteAccount != null) {
+                                if (id == null) setRemoteWatchLater(video.id, false)
+                            } else mutate { if (id == null) it.removeLater(video.id) else it.removeFromPlaylist(id, video.id) }
                         }
                         YoutubeButton(stringResource(R.string.youtube_open_app), accent) { open(youtubeExternalUrl(video), true) }
                     }
@@ -454,7 +660,41 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
     detailVideo?.let { video ->
         if (provider != null) YoutubeDetailsDialog(provider, video, library, accent, touch,
             onClose = { detailVideo = null }, onPlay = { detailVideo = null; selectedVideo = it },
-            onChannel = { detailVideo = null; showChannel(it) }, onChange = ::mutate)
+            onChannel = { detailVideo = null; showChannel(it) }, onChange = ::mutate,
+            subscriptions = subscriptions, subscriptionEnabled = canChangeSubscriptions,
+            remoteSubscriptions = remoteAccount != null, subscriptionError = subscriptionsError || subscriptionWriteError,
+            onSubscriptionRetry = { subscriptionWriteError = false; subscriptionRequest++ }, onSubscription = ::setSubscription,
+            remotePlaylists = if (remoteAccount != null) remotePlaylists else null,
+            remotePlaylistEnabled = canChangePlaylists, remotePlaylistError = playlistError || playlistWriteError,
+            onPlaylistRetry = { playlistWriteError = false; playlistRequest++ },
+            onPlaylistAdd = { id, videoId -> mutatePlaylist { it.addPlaylistVideo(id, videoId) } },
+            remoteWatchLater = remoteWatchLater.orEmpty(), remoteWatchLaterEnabled = canChangeWatchLater,
+            remoteWatchLaterLoading = watchLaterLoading || watchLaterBusy,
+            remoteWatchLaterError = watchLaterError || watchLaterWriteError,
+            onWatchLaterRetry = { watchLaterWriteError = false; watchLaterRequest++ },
+            onWatchLaterChange = ::setRemoteWatchLater)
+    }
+    remotePlaylistDelete?.let { id ->
+        val row = remotePlaylists.firstOrNull { it.id == id }
+        if (remoteAccount != null && row != null) YoutubeAlertDialog(accent = accent,
+            onDismissRequest = { remotePlaylistDelete = null },
+            title = { Text(stringResource(R.string.invidious_delete_playlist)) },
+            text = { Text(stringResource(R.string.directfin_playlist_delete_confirm, row.title)) },
+            confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent,
+                enabled = canChangePlaylists && !row.hasHiddenEntries) {
+                remotePlaylistDelete = null; mutatePlaylist { it.deleteRemotePlaylist(id) }
+            } },
+            dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { remotePlaylistDelete = null } })
+    }
+    if (remotePlaylistCreate && remoteAccount != null) YoutubeCreatePlaylistDialog(touch, accent, remotePlaylists.map { it.title },
+        onClose = { remotePlaylistCreate = false }, onCreate = { title ->
+            remotePlaylistCreate = false; mutatePlaylist { it.createPlaylist(title) }
+        })
+    remotePlaylistRename?.let { id ->
+        if (remoteAccount != null) YoutubeCreatePlaylistDialog(touch, accent, remotePlaylists.filterNot { it.id == id }.map { it.title },
+            onClose = { remotePlaylistRename = null }, onCreate = { title ->
+                remotePlaylistRename = null; mutatePlaylist { it.renamePlaylist(id, title) }
+            })
     }
     if (creatingPlaylist) YoutubeCreatePlaylistDialog(touch, accent, library?.playlists.orEmpty().map { it.name },
         onClose = { creatingPlaylist = false }, onCreate = { name -> mutate { it.createPlaylist(name) }; creatingPlaylist = false })
@@ -596,7 +836,16 @@ private fun YoutubeSponsorCategoriesDialog(initial: Set<String>, touch: Boolean,
 @Composable
 private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo, library: YoutubeLibrary?, accent: Color, touch: Boolean,
                                  onClose: () -> Unit, onPlay: (YoutubeVideo) -> Unit, onChannel: (YoutubeChannel) -> Unit,
-                                 onChange: ((YoutubeLibrary) -> YoutubeLibrary) -> Unit) {
+                                 onChange: ((YoutubeLibrary) -> YoutubeLibrary) -> Unit,
+                                 subscriptions: List<YoutubeChannel>, subscriptionEnabled: Boolean,
+                                 remoteSubscriptions: Boolean, subscriptionError: Boolean, onSubscriptionRetry: () -> Unit,
+                                 onSubscription: (YoutubeChannel, Boolean) -> Unit,
+                                 remotePlaylists: List<DirectfinYoutubePlaylist>?, remotePlaylistEnabled: Boolean,
+                                 remotePlaylistError: Boolean, onPlaylistRetry: () -> Unit,
+                                 onPlaylistAdd: (String, String) -> Unit,
+                                 remoteWatchLater: List<YoutubeVideo>, remoteWatchLaterEnabled: Boolean,
+                                 remoteWatchLaterLoading: Boolean, remoteWatchLaterError: Boolean,
+                                 onWatchLaterRetry: () -> Unit, onWatchLaterChange: (String, Boolean) -> Unit) {
     var details by remember(provider, video.id) { mutableStateOf<YoutubeDetails?>(null) }
     var loading by remember(provider, video.id) { mutableStateOf(true) }
     var failed by remember(provider, video.id) { mutableStateOf(false) }
@@ -618,15 +867,43 @@ private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo,
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (channel != null) {
                         YoutubeButton(stringResource(R.string.invidious_view_channel), accent) { onChannel(channel) }
-                        val subscribed = library?.subscriptions?.any { it.id == channel.id } == true
+                        val subscribed = subscriptions.any { it.id == channel.id }
                         YoutubeButton(stringResource(if (subscribed) R.string.invidious_unsubscribe else R.string.invidious_subscribe), accent,
-                            enabled = library != null && (subscribed || library.subscriptions.size < 200)) { onChange { it.toggleSubscription(channel) } }
+                            enabled = subscriptionEnabled && (remoteSubscriptions || subscribed || subscriptions.size < 200)) { onSubscription(channel, !subscribed) }
+                        if (remoteSubscriptions && subscriptionError) {
+                            Text(stringResource(R.string.directfin_subscription_write_failed))
+                            YoutubeButton(stringResource(R.string.youtube_retry), accent, onClick = onSubscriptionRetry)
+                        }
                     }
-                    val saved = library?.watchLater?.any { it.id == item.id } == true
-                    YoutubeButton(stringResource(if (saved) R.string.invidious_remove_later else R.string.invidious_add_later), accent,
-                        enabled = library != null && (saved || library.watchLater.size < 100)) { onChange { it.toggleLater(item) } }
+                    if (remotePlaylists != null) {
+                        val saved = remoteWatchLater.any { it.id == item.id }
+                        YoutubeButton(stringResource(if (saved) R.string.invidious_remove_later else R.string.invidious_add_later), accent,
+                            enabled = remoteWatchLaterEnabled && (saved || remoteWatchLater.size < 500) && !directfinLocalVideo(item.id)) {
+                            onWatchLaterChange(item.id, !saved)
+                        }
+                        if (remoteWatchLaterLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(24.dp))
+                        if (remoteWatchLaterError) {
+                            Text(stringResource(R.string.directfin_watch_later_failed))
+                            YoutubeButton(stringResource(R.string.youtube_retry), accent, enabled = !remoteWatchLaterLoading, onClick = onWatchLaterRetry)
+                        }
+                    } else {
+                        val saved = library?.watchLater?.any { it.id == item.id } == true
+                        YoutubeButton(stringResource(if (saved) R.string.invidious_remove_later else R.string.invidious_add_later), accent,
+                            enabled = library != null && (saved || library.watchLater.size < 100)) { onChange { it.toggleLater(item) } }
+                    }
                 }
-                library?.playlists?.forEach { playlist ->
+                if (remotePlaylists != null) {
+                    Text(stringResource(R.string.directfin_playlists_source))
+                    if (remotePlaylistError) {
+                        Text(stringResource(R.string.directfin_playlists_failed))
+                        YoutubeButton(stringResource(R.string.youtube_retry), accent, onClick = onPlaylistRetry)
+                    }
+                    if (remotePlaylistEnabled) remotePlaylists.forEach { playlist ->
+                        val saved = playlist.entries.any { it.video.id == item.id }
+                        YoutubeButton(stringResource(if (saved) R.string.directfin_playlist_already_added else R.string.invidious_add_to_playlist, playlist.title), accent,
+                            enabled = !saved && !directfinLocalVideo(item.id) && playlist.entries.size < 500) { onPlaylistAdd(playlist.id, item.id) }
+                    }
+                } else library?.playlists?.forEach { playlist ->
                     val saved = playlist.videos.any { it.id == item.id }
                     YoutubeButton(stringResource(if (saved) R.string.invidious_remove_from_playlist else R.string.invidious_add_to_playlist, playlist.name), accent,
                         enabled = saved || playlist.videos.size < 100) { onChange { it.togglePlaylist(playlist.id, item) } }

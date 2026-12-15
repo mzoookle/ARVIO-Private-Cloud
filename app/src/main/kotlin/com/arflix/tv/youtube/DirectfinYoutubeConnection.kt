@@ -54,6 +54,64 @@ internal class DirectfinYoutubeConnection(rawOrigin: String, private val apiKey:
         }
     }
 
+    internal fun subscriptionRequest(method: String, channelId: String?, feed: Boolean, sid: String): Request {
+        require(validDirectfinHistorySid(sid))
+        require(if (feed) method == "GET" && channelId == null else when (method) {
+            "GET" -> channelId == null
+            "POST", "DELETE" -> channelId != null && youtubeChannelId.matches(channelId) && !directfinLocalChannel(channelId)
+            else -> false
+        })
+        val builder = base.newBuilder().addPathSegments(if (feed) "api/v1/auth/feed" else "api/v1/auth/subscriptions")
+        channelId?.let { builder.addPathSegment(it) }
+        if (feed) builder.addQueryParameter("page", "1").addQueryParameter("max_results", "200")
+        val req = request(builder.build(), "application/json").newBuilder().header("Cookie", "SID=$sid")
+        return when (method) {
+            "POST" -> req.post(okhttp3.FormBody.Builder().build()).build()
+            "DELETE" -> req.delete().build()
+            else -> req.get().build()
+        }
+    }
+
+    internal fun watchLaterRequest(method: String, videoId: String?, sid: String): Request {
+        require(validDirectfinHistorySid(sid))
+        require(when (method) {
+            "GET" -> videoId == null
+            "PUT", "DELETE" -> videoId != null && youtubeVideoId.matches(videoId) && !directfinLocalVideo(videoId)
+            else -> false
+        })
+        val url = base.newBuilder().addPathSegments("api/v1/auth/watch_later")
+        videoId?.let { url.addPathSegment(it) }
+        val req = request(url.build(), "application/json").newBuilder().header("Cookie", "SID=$sid")
+        return when (method) {
+            "PUT" -> req.put(okhttp3.FormBody.Builder().build()).build()
+            "DELETE" -> req.delete().build()
+            else -> req.get().build()
+        }
+    }
+
+    internal fun playlistRequest(method: String, id: String?, entryId: String?, sid: String,
+                                 body: okhttp3.RequestBody? = null): Request {
+        require(validDirectfinHistorySid(sid))
+        require(id == null || directfinPlaylistId.matches(id))
+        require(entryId == null || directfinPlaylistEntryId.matches(entryId))
+        require(when (method) {
+            "GET" -> id == null && entryId == null && body == null
+            "POST" -> entryId == null && body != null
+            "PATCH" -> id != null && entryId == null && body != null
+            "DELETE" -> id != null && body == null
+            "PUT" -> id != null && entryId == null && body != null
+            else -> false
+        })
+        val url = base.newBuilder().addPathSegments("api/v1/auth/playlists")
+        id?.let { url.addPathSegment(it) }
+        if (entryId != null || method == "PUT" || (method == "POST" && id != null)) url.addPathSegment("videos")
+        entryId?.let { url.addPathSegment(it) }
+        // Older servers reject this unknown query parameter. Never retry unguarded.
+        if (method == "PUT" || (method == "DELETE" && entryId == null)) url.addQueryParameter("remote_only", "true")
+        val req = request(url.build(), "application/json").newBuilder().header("Cookie", "SID=$sid")
+        return req.method(method, body).build()
+    }
+
     internal fun progressRequest(method: String, videoId: String, sid: String,
                                  body: okhttp3.RequestBody? = null): Request {
         require(validDirectfinHistorySid(sid))
