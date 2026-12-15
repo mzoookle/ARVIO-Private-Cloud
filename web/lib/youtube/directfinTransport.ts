@@ -66,7 +66,9 @@ async function boundedBody(response: Response, limit: number): Promise<Uint8Arra
 }
 
 // Only fixed, credential-free messages are surfaced to the diagnostic UI.
-class DirectfinDiagnosticError extends Error {}
+class DirectfinDiagnosticError extends Error {
+  constructor(message:string,readonly status?:number){super(message);}
+}
 export function directfinDiagnosticMessage(error: unknown, fallback: string): string {
   return error instanceof DirectfinDiagnosticError ? error.message : fallback;
 }
@@ -100,7 +102,7 @@ export class DirectfinYoutubeTransport {
           : 'Browser could not complete the Directfin request. Check Console for CSP, CORS, TLS, blocked requests or redirects.');
       }
       if (response.redirected || (response.url && new URL(response.url).origin !== this.origin)) { await response.body?.cancel(); throw new DirectfinDiagnosticError('Unexpected Directfin redirect.'); }
-      if (!response.ok) { await response.body?.cancel(); throw new DirectfinDiagnosticError(`Directfin returned HTTP ${response.status}.`); }
+      if (!response.ok) { await response.body?.cancel(); throw new DirectfinDiagnosticError(`Directfin returned HTTP ${response.status}.`,response.status); }
       const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
       if (!types.includes(type)) { await response.body?.cancel(); throw new DirectfinDiagnosticError('Unexpected Directfin response type. Check the API listener and proxy.'); }
       return {bytes:await boundedBody(response, limit), type};
@@ -125,6 +127,20 @@ export class DirectfinYoutubeTransport {
   async dashManifest(id: string, signal?: AbortSignal): Promise<string> {
     const {bytes} = await this.#get(`/api/manifest/dash/id/${checkedVideoId(id)}`, new URLSearchParams({local:'true'}), ['application/dash+xml'], 4 * 1024 * 1024, signal);
     return new TextDecoder('utf-8', {fatal:true}).decode(bytes);
+  }
+  captionTracks(id:string,signal?:AbortSignal):Promise<unknown> {
+    return this.#json(`/api/v1/captions/${checkedVideoId(id)}`,undefined,signal);
+  }
+  async captionTrack(id:string,label:string,signal?:AbortSignal):Promise<Blob> {
+    if(!label.trim()||label.length>256||/[\u0000-\u001f\u007f]/.test(label))throw new DirectfinDiagnosticError('Invalid caption label.');
+    const {bytes}=await this.#get(`/api/v1/captions/${checkedVideoId(id)}`,new URLSearchParams({label}),['text/vtt'],jsonLimit,signal);
+    const body=new TextDecoder('utf-8',{fatal:true}).decode(bytes);
+    if(!/^WEBVTT(?:[ \t][^\r\n]*)?\r?\n/.test(body))throw new DirectfinDiagnosticError('Invalid Directfin WebVTT response.');
+    return new Blob([body],{type:'text/vtt'});
+  }
+  async sponsorSegments(id:string,signal?:AbortSignal):Promise<unknown> {
+    try{return await this.#json(`/api/v1/sponsorblock/${checkedVideoId(id)}`,undefined,signal);}
+    catch(error){if(error instanceof DirectfinDiagnosticError&&error.status===404)return [];throw error;}
   }
   async thumbnail(id: string, signal?: AbortSignal): Promise<Blob> {
     const {bytes,type} = await this.#get(`/vi/${checkedVideoId(id)}/mqdefault.jpg`, undefined, ['image/jpeg','image/webp','image/png'], jsonLimit, signal);

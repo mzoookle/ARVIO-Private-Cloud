@@ -3,18 +3,18 @@ import {useEffect,useMemo,useRef,useState,type RefObject,type ReactNode} from 'r
 import {Play,Pause,Volume2,VolumeX} from 'lucide-react';
 import {loadSponsorSegments,sponsorColors,sponsorLabels,sponsorMarkers,sponsorWindows,SponsorTracker,type SponsorPolicy,type SponsorSegment} from '@/lib/youtube/sponsor';
 const format=(seconds:number)=>{const s=Math.max(0,Math.floor(seconds||0)),m=Math.floor(s/60);return m>=60?`${Math.floor(m/60)}:${String(m%60).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`:`${m}:${String(s%60).padStart(2,'0')}`;};
-export function YoutubeSponsorTimeline({mediaRef,policy,videoId,tracker,auto,onAuto,live,menuOpen,settings,actions,onNotice}:{mediaRef:RefObject<HTMLVideoElement|null>;policy:SponsorPolicy;videoId:string;tracker:SponsorTracker;auto:boolean;onAuto:(value:boolean)=>void;live:boolean;menuOpen:boolean;settings:ReactNode;actions:ReactNode;onNotice:()=>void}){
+export function YoutubeSponsorTimeline({mediaRef,policy,videoId,tracker,auto,onAuto,live,menuOpen,settings,actions,onNotice,loadSegments,showAutoToggle=true}:{mediaRef:RefObject<HTMLVideoElement|null>;policy:SponsorPolicy;videoId:string;tracker:SponsorTracker;auto:boolean;onAuto:(value:boolean)=>void;live:boolean;menuOpen:boolean;settings:ReactNode;actions:ReactNode;onNotice:()=>void;loadSegments?:typeof loadSponsorSegments;showAutoToggle?:boolean}){
   const [segmentResult,setSegmentResult]=useState<{key:string;segments:SponsorSegment[]}>({key:'',segments:[]}),[error,setError]=useState('');
   const [time,setTime]=useState(0),[duration,setDuration]=useState(0),[paused,setPaused]=useState(true),[volume,setVolume]=useState(1),[muted,setMuted]=useState(false),[seekable,setSeekable]=useState(false),[notice,setNotice]=useState(''),[undoable,setUndoable]=useState(false);
   const noticeUntil=useRef(0);
   const policyKey=JSON.stringify(policy);
   useEffect(()=>{const controller=new AbortController();setSegmentResult({key:policyKey,segments:[]});setError('');
     if(live)return()=>controller.abort();
-    void loadSponsorSegments(policy,videoId,controller.signal).then(value=>{if(!controller.signal.aborted)setSegmentResult({key:policyKey,segments:value});},()=>{if(!controller.signal.aborted)setError('SponsorBlock unavailable; playback continues.');});
+    void (loadSegments??loadSponsorSegments)(policy,videoId,controller.signal).then(value=>{if(!controller.signal.aborted)setSegmentResult({key:policyKey,segments:value});},()=>{if(!controller.signal.aborted)setError('SponsorBlock unavailable; playback continues.');});
     return()=>controller.abort();
     // The serialized policy is stable across identical Cloud refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[policyKey,videoId,live]);
+  },[policyKey,videoId,live,loadSegments]);
   const markers=useMemo(()=>sponsorMarkers(segmentResult.key===policyKey?segmentResult.segments:[],duration*1000),[segmentResult,policyKey,duration]);
   const windows=useMemo(()=>sponsorWindows(markers),[markers]);
   const seek=(seconds:number)=>{const media=mediaRef.current;if(!media||!Number.isFinite(media.duration)||!media.seekable.length)return;try{media.currentTime=Math.max(0,Math.min(media.duration,seconds));}catch{/* not seekable yet */}};
@@ -34,7 +34,7 @@ export function YoutubeSponsorTimeline({mediaRef,policy,videoId,tracker,auto,onA
     <div className="yt-overlay-controls">
       {menuOpen&&<div className="yt-settings-panel" role="group" aria-label="Playback settings">
         {settings}
-        {!live&&!!markers.length&&<><label><input type="checkbox" checked={auto} onChange={e=>onAuto(e.target.checked)}/>Auto skip</label>
+        {!live&&!!markers.length&&<>{showAutoToggle&&<label><input type="checkbox" checked={auto} onChange={e=>onAuto(e.target.checked)}/>Auto skip</label>}
           <div className="yt-sponsor-legend">{Array.from(new Set(markers.map(m=>m.category))).map(c=><span key={c} style={{color:sponsorColors[c]}}>{sponsorLabels[c]}</span>)}</div></>}
       </div>}
       {!live&&<div className="yt-sponsor-track" dir="ltr">

@@ -32,7 +32,7 @@ function DirectfinPage({client,query,page,onPage,onRetry,onRemember}:{client:Dir
     return()=>{clearTimeout(timer);controller.abort();};
   },[client,query,page]);
   return <>
-    <p className="yt-status">Progressive MP4 playback is available. Adaptive playback and account libraries are not enabled yet.</p>
+    <p className="yt-status">Progressive MP4 and adaptive DASH playback are available. Account libraries are not enabled yet.</p>
     {loading&&<p role="status">Loading…</p>}
     {error&&<div role="alert" className="yt-actions"><span>{error}</span><button className="yt-button" onClick={onRetry}>Retry</button></div>}
     {!loading&&!error&&!videos.length&&<p role="status">No videos to display.</p>}
