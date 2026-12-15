@@ -23,6 +23,7 @@ internal data class YoutubeDeviceSelection(
     val invidiousOrigin: String = "",
     val directfinSelected: Boolean = false,
     val directfin: DirectfinYoutubeConnection? = null,
+    val loading: Boolean = false,
 ) {
     // Missing/undecryptable Directfin credentials fail closed instead of falling back to Invidious.
     val baseUrl: String get() = if (directfinSelected) directfin?.origin.orEmpty() else invidiousOrigin

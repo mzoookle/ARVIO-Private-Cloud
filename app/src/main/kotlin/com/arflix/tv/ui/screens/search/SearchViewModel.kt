@@ -210,9 +210,10 @@ class SearchViewModel @Inject constructor(
                 // A non-null origin must never enter the legacy branch, even during an age-policy transition.
                 if (route.origin != null) {
                     check(corpus == null && invidiousSearchAvailable)
-                    val provider = InvidiousYoutubeProvider(route.origin)
+                    val provider = route.directfinProvider ?: InvidiousYoutubeProvider(route.origin)
                     val videos = provider.search(query).take(30)
-                    YouTubeSearch(query, YouTubeSearchStatus.LOADED, invidiousSearchCards(provider, videos), route, videos)
+                    val cards = invidiousSearchCards(provider, videos, authenticatedArtwork = route.directfinProvider != null)
+                    YouTubeSearch(query, YouTubeSearchStatus.LOADED, cards, route, videos)
                 } else {
                     check(youTubeSearchAvailable)
                     // Kids profiles retain the existing age-filtered YouTube Kids corpus.

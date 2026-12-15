@@ -3,6 +3,8 @@ package com.arflix.tv.ui.screens.search
 import com.arflix.tv.ui.components.LocalBottomBarInset
 import com.arflix.tv.ui.components.LocalBottomBarHeight
 import com.arflix.tv.ui.components.YoutubeNavigation
+import com.arflix.tv.ui.screens.youtube.DirectfinYoutubeThumbnailPainter
+import com.arflix.tv.youtube.DirectfinYoutubeConnection
 import com.arflix.tv.youtube.InvidiousYoutubeProvider
 import com.arflix.tv.youtube.YoutubeVideo
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -181,9 +183,17 @@ fun SearchScreen(
     val searchBarWidth = if (isTouchDevice) configuration.screenWidthDp.dp - 32.dp
         else (configuration.screenWidthDp.dp * 0.48f).coerceIn(460.dp, 680.dp)
 
-    val youtubeSelection = YoutubeNavigation.selection
-    val youtubeRoute = searchYoutubeRoute(currentProfile, kidsFilterState.level, YoutubeNavigation.baseUrl,
-        directfinSelected = youtubeSelection?.directfinSelected == true)
+    // Never borrow another profile's connection while navigation state is restoring.
+    val youtubeSelection = YoutubeNavigation.selection?.takeIf { it.profileId == currentProfile?.id && !it.loading }
+    val directfinConnection = youtubeSelection?.directfin?.takeIf {
+        youtubeSelection?.directfinSelected == true && currentProfile?.isKidsProfile == false && kidsFilterState.level == null
+    }
+    val directfinProvider = remember(directfinConnection) {
+        directfinConnection?.let { InvidiousYoutubeProvider(it) }
+    }
+    val youtubeRoute = searchYoutubeRoute(currentProfile, kidsFilterState.level, youtubeSelection?.baseUrl.orEmpty(),
+        directfinSelected = youtubeSelection == null || youtubeSelection.directfinSelected,
+        directfinProvider = directfinProvider)
     LaunchedEffect(youtubeRoute) { viewModel.reconcileYouTubeRoute(youtubeRoute) }
     // Show the category before the account-wide Invidious configuration has loaded.
     // The selected mode still requires a valid provider or the existing kids corpus.
@@ -193,7 +203,9 @@ fun SearchScreen(
         viewModel.youTubeSearchAvailable, viewModel.invidiousSearchAvailable)
     val youtubeOnly = uiState.youtubeOnly && youtubeModeAvailable
     val visibleYouTube = uiState.youTube.takeIf { it.route == youtubeRoute } ?: YouTubeSearch()
-    val invidiousProvider = remember(youtubeRoute) { youtubeRoute.origin?.let(::InvidiousYoutubeProvider) }
+    val invidiousProvider = remember(youtubeRoute) {
+        youtubeRoute.directfinProvider ?: youtubeRoute.origin?.let(::InvidiousYoutubeProvider)
+    }
     var invidiousVideo by remember(youtubeRoute) { mutableStateOf<YoutubeVideo?>(null) }
     var restoreInvidiousFocus by remember(youtubeRoute) { mutableStateOf(false) }
 
@@ -1143,6 +1155,7 @@ fun SearchScreen(
                         isFocused = focusZone == FocusZone.RESULTS,
                         isTouchDevice = isTouchDevice,
                         modifier = if (isTouchDevice) Modifier else Modifier.focusRequester(resultsFocusRequester).focusable(),
+                        directfinConnection = directfinConnection.takeIf { youtubeRoute.directfinProvider != null },
                         onItemClick = openSearchResult
                     ) }
                 }
@@ -1410,6 +1423,7 @@ private fun RowsLayer(
     isFocused: Boolean,
     isTouchDevice: Boolean,
     modifier: Modifier = Modifier,
+    directfinConnection: DirectfinYoutubeConnection? = null,
     onItemClick: (MediaItem) -> Unit
 ) {
     val configuration = LocalConfiguration.current
@@ -1569,7 +1583,9 @@ private fun RowsLayer(
                                     subtitleMaxLines = 1,
                                     isFocusedOverride = itemIsFocused,
                                     enableSystemFocus = false,
-                                    artworkPainter = youTubeSearchCardPainter(item),
+                                    artworkPainter = if (directfinConnection != null && item.isInvidiousSearchVideo()) {
+                                        DirectfinYoutubeThumbnailPainter(directfinConnection, item.addonNativeId.orEmpty())
+                                    } else youTubeSearchCardPainter(item),
                                     onFocused = {},
                                     onClick = { onItemClick(item) },
                                     modifier = Modifier.testTag("search-card-${category.id}-${item.mediaType}-${item.id}")

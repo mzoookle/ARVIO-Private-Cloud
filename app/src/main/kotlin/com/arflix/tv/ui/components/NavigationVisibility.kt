@@ -55,7 +55,7 @@ fun ObserveNavigationVisibility(profileId: String?) {
         // Reading a delegated value only inside SideEffect does not observe it in composition.
         val connection = remember(context, profileId) {
             com.arflix.tv.youtube.observeYoutubeDeviceSelection(context, profileId)
-        }.collectAsStateWithLifecycle(initialValue = com.arflix.tv.youtube.YoutubeDeviceSelection(profileId)).value
+        }.collectAsStateWithLifecycle(initialValue = com.arflix.tv.youtube.YoutubeDeviceSelection(profileId, loading = true)).value
         SideEffect {
             YoutubeNavigation.selection = connection
             YoutubeNavigation.baseUrl = connection.baseUrl

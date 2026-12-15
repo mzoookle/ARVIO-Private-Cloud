@@ -8,7 +8,12 @@ import com.arflix.tv.youtube.YoutubeVideo
 import com.arflix.tv.youtube.normalizeYoutubeOrigin
 
 /** Results belong to one profile, age policy and configured provider. */
-data class SearchYoutubeRoute(val profileId: String?, val kidsLevel: KidsAgeLevel?, val origin: String?, val directfinPending: Boolean = false)
+data class SearchYoutubeRoute(
+    val profileId: String?, val kidsLevel: KidsAgeLevel?, val origin: String?,
+    val directfinPending: Boolean = false,
+    // Identity of the authenticated provider invalidates results on credential changes.
+    internal val directfinProvider: YoutubeProvider? = null,
+)
 
 /** The two providers have independent distribution gates; never enable legacy via Invidious. */
 internal fun SearchYoutubeRoute.canSearchYoutube(legacyAvailable: Boolean, invidiousAvailable: Boolean): Boolean =
@@ -24,15 +29,18 @@ internal fun SearchYoutubeRoute.canEnterYoutubeOnly(legacyAvailable: Boolean, in
     !directfinPending && profileId != null && if (kidsLevel != null) origin == null && legacyAvailable
     else origin != null && invidiousAvailable
 
-internal fun searchYoutubeRoute(profile: Profile?, activeKidsLevel: KidsAgeLevel?, configuredOrigin: String, directfinSelected: Boolean = false): SearchYoutubeRoute {
+internal fun searchYoutubeRoute(profile: Profile?, activeKidsLevel: KidsAgeLevel?, configuredOrigin: String, directfinSelected: Boolean = false,
+    directfinProvider: YoutubeProvider? = null): SearchYoutubeRoute {
     // The unrestricted Invidious API must never replace YouTube Kids search.
     // Treat either source of age policy as restrictive during a profile transition.
     val kidsLevel = profile?.kidsLevel ?: activeKidsLevel
-    val directfinPending = directfinSelected && kidsLevel == null
-    val origin = if (profile != null && !profile.isKidsProfile && kidsLevel == null && !directfinPending) {
+    val adult = profile != null && !profile.isKidsProfile && kidsLevel == null
+    val origin = if (adult && (!directfinSelected || directfinProvider != null)) {
         normalizeYoutubeOrigin(configuredOrigin)
     } else null
-    return SearchYoutubeRoute(profile?.id, kidsLevel, origin, directfinPending)
+    val authenticated = directfinProvider.takeIf { directfinSelected && adult && origin != null }
+    val directfinPending = directfinSelected && kidsLevel == null && authenticated == null
+    return SearchYoutubeRoute(profile?.id, kidsLevel, origin, directfinPending, authenticated)
 }
 
 private const val INVIDIOUS_SEARCH_ADDON_ID = "arvio_invidious_search"
@@ -40,13 +48,14 @@ private const val INVIDIOUS_SEARCH_ADDON_ID = "arvio_invidious_search"
 internal fun MediaItem.isInvidiousSearchVideo(): Boolean = addonNativeAddonId == INVIDIOUS_SEARCH_ADDON_ID
 
 /** Display-only cards. They are not registered as upstream native addon movies. */
-internal fun invidiousSearchCards(provider: YoutubeProvider, videos: List<YoutubeVideo>): List<MediaItem> =
+internal fun invidiousSearchCards(provider: YoutubeProvider, videos: List<YoutubeVideo>, authenticatedArtwork: Boolean = false): List<MediaItem> =
     videos.distinctBy { it.id }.take(30).mapIndexed { index, video ->
         val duration = if (video.live) "LIVE" else video.durationSeconds?.let { seconds ->
             if (seconds >= 3600) "%d:%02d:%02d".format(java.util.Locale.ROOT, seconds / 3600, seconds / 60 % 60, seconds % 60)
             else "%d:%02d".format(java.util.Locale.ROOT, seconds / 60, seconds % 60)
         }
-        val artwork = provider.thumbnail(video)
+        // Directfin artwork is fetched separately with origin-bound authentication.
+        val artwork = if (authenticatedArtwork) "" else provider.thumbnail(video)
         MediaItem(
             id = Int.MIN_VALUE + 1 + index,
             title = video.title,
