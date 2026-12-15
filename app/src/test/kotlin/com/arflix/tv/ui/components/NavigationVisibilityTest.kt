@@ -21,6 +21,12 @@ import org.robolectric.annotation.ConscryptMode
 @Config(sdk = [28], application = Application::class, manifest = Config.NONE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class NavigationVisibilityTest {
+    @Test fun youtubeFollowsTvAndPrecedesNews() {
+        val items = SidebarItem.entries.toList()
+        assertEquals(items.indexOf(SidebarItem.TV) + 1, items.indexOf(SidebarItem.YOUTUBE))
+        assertEquals(items.indexOf(SidebarItem.YOUTUBE) + 1, items.indexOf(SidebarItem.NEWS))
+    }
+
     @After fun reset() {
         NavigationVisibility.hiddenSections = emptySet()
         KidsNavigation.hideLiveTv = false

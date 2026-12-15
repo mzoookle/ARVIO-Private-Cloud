@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -22,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
@@ -87,7 +90,6 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
         }.collectAsState(initial = emptySet())
         categories
     } else emptySet()
-    var sponsorCategoriesOpen by remember { mutableStateOf(false) }
     var playbackSettingsOpen by remember { mutableStateOf(false) }
     val store = remember(context.applicationContext, currentProfile.id) { YoutubeLibraryStore(context, currentProfile.id) }
     val scope = rememberCoroutineScope()
@@ -355,6 +357,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
         catch (_: Exception) { remoteHistoryError = true; remoteVideos = emptyList(); remoteHistoryMore = false }
         finally { remoteHistoryLoading = false }
     }
+    val listMode = section in setOf(YoutubeSection.HISTORY, YoutubeSection.SUBSCRIPTIONS,
+        YoutubeSection.PLAYLISTS, YoutubeSection.PLAYLIST)
     val gridState = rememberLazyGridState()
     LaunchedEffect(section) { gridState.scrollToItem(0) }
     ReconcileTopBarFocus(topIndex, hasProfile) { topIndex = it }
@@ -382,7 +386,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
             }.focusable()) { AppTopBar(SidebarItem.YOUTUBE, topFocused, topIndex, profile = currentProfile) }
         LazyVerticalGrid(
             state = gridState,
-            columns = GridCells.Adaptive(if (touch) 150.dp else 230.dp),
+            columns = if (listMode) GridCells.Fixed(1) else GridCells.Adaptive(if (touch) 150.dp else 230.dp),
             modifier = Modifier.fillMaxSize().padding(top = if (touch) 12.dp else AppTopBarContentTopInset),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = LocalBottomBarInset.current + 24.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -393,7 +397,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                         Modifier.focusRequester(firstFocus), ImeAction.Search, touch,
                         voiceSearch = voiceSearch, submit = submitTyped)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        YoutubeButton(stringResource(R.string.invidious_section_search), accent) {
+                        YoutubePill(stringResource(R.string.invidious_section_search), accent, selected = section == YoutubeSection.SEARCH) {
                             // One Search button for navigation and remote-friendly submission.
                             if (query.isNotBlank() && (section == YoutubeSection.SEARCH || query.trim() != submitted)) {
                                 submitTyped()
@@ -401,15 +405,11 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                                 section = YoutubeSection.SEARCH
                             }
                         }
-                        YoutubeButton(stringResource(R.string.invidious_subscription_feed), accent, enabled = library != null) { section = YoutubeSection.FEED }
-                        YoutubeButton(stringResource(R.string.invidious_subscriptions), accent, enabled = library != null) { section = YoutubeSection.SUBSCRIPTIONS }
-                        YoutubeButton(stringResource(R.string.invidious_history), accent, enabled = library != null) { section = YoutubeSection.HISTORY }
-                        YoutubeButton(stringResource(R.string.invidious_playlists), accent, enabled = library != null) { section = YoutubeSection.PLAYLISTS }
-                        YoutubeButton(stringResource(R.string.invidious_playback_defaults), accent) { playbackSettingsOpen = true }
-                        if (!currentProfile.isKidsProfile) {
-                            YoutubeButton(stringResource(R.string.invidious_sponsorblock_categories), accent,
-                                enabled = (selection.directfinSelected || sponsorOrigin.isNotBlank() && library != null)) { sponsorCategoriesOpen = true }
-                        }
+                        YoutubePill(stringResource(R.string.invidious_subscription_feed), accent, selected = section == YoutubeSection.FEED, enabled = library != null) { section = YoutubeSection.FEED }
+                        YoutubePill(stringResource(R.string.invidious_subscriptions), accent, selected = section == YoutubeSection.SUBSCRIPTIONS || section == YoutubeSection.CHANNEL, enabled = library != null) { section = YoutubeSection.SUBSCRIPTIONS }
+                        YoutubePill(stringResource(R.string.invidious_history), accent, selected = section == YoutubeSection.HISTORY, enabled = library != null) { section = YoutubeSection.HISTORY }
+                        YoutubePill(stringResource(R.string.invidious_playlists), accent, selected = section == YoutubeSection.PLAYLISTS || section == YoutubeSection.PLAYLIST, enabled = library != null) { section = YoutubeSection.PLAYLISTS }
+                        YoutubeSettingsGear { playbackSettingsOpen = true }
                     }
                     if (libraryError) Text(stringResource(R.string.invidious_library_error), color = MaterialTheme.colorScheme.error)
                     if (section == YoutubeSection.SEARCH) when {
@@ -466,8 +466,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                     if (subscriptions.isEmpty() && (remoteAccount == null || (subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy))) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
                 }
                 items(subscriptions, key = { "channel-${it.id}" }) { entry ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        YoutubeButton(entry.name.ifBlank { entry.id }, accent) { showChannel(entry) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        YoutubeListLabel(entry.name.ifBlank { entry.id }, Modifier.weight(1f)) { showChannel(entry) }
                         YoutubeButton(stringResource(R.string.invidious_unsubscribe), accent, enabled = canChangeSubscriptions) { setSubscription(entry, false) }
                     }
                 }
@@ -479,50 +479,62 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                         Text(stringResource(R.string.directfin_playlists_source), color = Color.LightGray)
                         if (playlistLoading || playlistBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
                         if (playlistError || playlistWriteError) Text(stringResource(R.string.directfin_playlists_failed), color = MaterialTheme.colorScheme.error)
-                        YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !playlistLoading && !playlistBusy) {
-                            playlistWriteError = false; playlistRequest++
+                        if (active != null) Text(active.title, color = Color.White, style = MaterialTheme.typography.titleLarge)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !playlistLoading && !playlistBusy) {
+                                playlistWriteError = false; playlistRequest++
+                            }
+                            if (active == null) {
+                                YoutubeButton(stringResource(R.string.invidious_watch_later), accent) { playlistId = null; section = YoutubeSection.PLAYLIST }
+                                YoutubeButton(stringResource(R.string.invidious_new_playlist), accent, enabled = canChangePlaylists && remotePlaylists.size < 32) { remotePlaylistCreate = true }
+                            } else {
+                                YoutubeButton(stringResource(R.string.directfin_all_playlists), accent) { remotePlaylistId = null }
+                                YoutubeButton(stringResource(R.string.directfin_rename_playlist), accent, enabled = canChangePlaylists) { remotePlaylistRename = active.id }
+                                YoutubeButton(stringResource(R.string.invidious_delete_playlist), accent,
+                                    enabled = canChangePlaylists && !active.hasHiddenEntries) { remotePlaylistDelete = active.id }
+                            }
                         }
-                        if (active == null) {
-                            YoutubeButton(stringResource(R.string.invidious_watch_later), accent) { playlistId = null; section = YoutubeSection.PLAYLIST }
-                            YoutubeButton(stringResource(R.string.invidious_new_playlist), accent, enabled = canChangePlaylists && remotePlaylists.size < 32) { remotePlaylistCreate = true }
-                        } else {
-                            YoutubeButton(stringResource(R.string.directfin_all_playlists), accent) { remotePlaylistId = null }
-                            Text(active.title, color = Color.White, style = MaterialTheme.typography.titleLarge)
-                            YoutubeButton(stringResource(R.string.directfin_rename_playlist), accent, enabled = canChangePlaylists) { remotePlaylistRename = active.id }
+                        if (active != null) {
                             Text(stringResource(R.string.directfin_remote_playlist_guard), color = Color.LightGray)
-                            YoutubeButton(stringResource(R.string.invidious_delete_playlist), accent,
-                                enabled = canChangePlaylists && !active.hasHiddenEntries) { remotePlaylistDelete = active.id }
                             if (playlistReady && active.entries.isEmpty()) Text(stringResource(R.string.invidious_playlist_empty), color = Color.LightGray)
                         }
                     }
                 }
                 if (playlistReady && !playlistError && !playlistLoading && !playlistBusy) {
                     if (active == null) items(remotePlaylists, key = { "df-playlist-${it.id}" }) { row ->
-                        YoutubeButton("${row.title} (${row.entries.size})", accent) { remotePlaylistId = row.id }
+                        YoutubeListLabel("${row.title} (${row.entries.size})", Modifier.fillMaxWidth()) { remotePlaylistId = row.id }
                     }
                     else items(active.entries, key = { "df-entry-${it.id}" }) { entry ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            selection?.directfin?.let { connection ->
-                                DirectfinYoutubeThumbnail(connection, entry.video.id, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                            }
-                            YoutubeButton(entry.video.title, accent) { selectedVideo = entry.video }
-                            Text(entry.video.author, color = Color.LightGray)
-                            YoutubeButton(stringResource(R.string.invidious_details), accent) { detailVideo = entry.video }
-                            YoutubeButton(stringResource(R.string.invidious_remove), accent, enabled = canChangePlaylists) {
+                        val expected = active.entries.map { it.id }
+                        val up = moveDirectfinPlaylistEntry(expected, entry.id, -1)
+                        val down = moveDirectfinPlaylistEntry(expected, entry.id, 1)
+                        val actions = listOf(
+                            YoutubeRowAction(stringResource(R.string.invidious_details)) { detailVideo = entry.video },
+                            YoutubeRowAction(stringResource(R.string.invidious_remove), canChangePlaylists) {
                                 mutatePlaylist { it.removePlaylistEntry(active.id, entry.id) }
+                            },
+                            YoutubeRowAction(stringResource(R.string.directfin_playlist_move_up),
+                                canChangePlaylists && !active.hasHiddenEntries && up != null) {
+                                up?.let { order -> mutatePlaylist { it.reorderRemotePlaylist(active.id, expected, order) } }
+                            },
+                            YoutubeRowAction(stringResource(R.string.directfin_playlist_move_down),
+                                canChangePlaylists && !active.hasHiddenEntries && down != null) {
+                                down?.let { order -> mutatePlaylist { it.reorderRemotePlaylist(active.id, expected, order) } }
                             }
-                            val expected = active.entries.map { it.id }
-                            val up = moveDirectfinPlaylistEntry(expected, entry.id, -1)
-                            val down = moveDirectfinPlaylistEntry(expected, entry.id, 1)
-                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                YoutubeButton(stringResource(R.string.directfin_playlist_move_up), accent,
-                                    enabled = canChangePlaylists && !active.hasHiddenEntries && up != null) {
-                                    up?.let { order -> mutatePlaylist { it.reorderRemotePlaylist(active.id, expected, order) } }
-                                }
-                                YoutubeButton(stringResource(R.string.directfin_playlist_move_down), accent,
-                                    enabled = canChangePlaylists && !active.hasHiddenEntries && down != null) {
-                                    down?.let { order -> mutatePlaylist { it.reorderRemotePlaylist(active.id, expected, order) } }
-                                }
+                        )
+                        YoutubeVideoActionsLayout(true, accent, actions) { cardModifier, horizontalSummary ->
+                            var focused by remember { mutableStateOf(false) }
+                            Column(cardModifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                                .clip(RoundedCornerShape(8.dp)).border(if (focused) 3.dp else 1.dp, if (focused) accent else Color.DarkGray, RoundedCornerShape(8.dp))
+                                .clickable { selectedVideo = entry.video }.padding(5.dp)) {
+                                YoutubeVideoSummary(horizontalSummary, touch, artwork = { artworkModifier ->
+                                    selection.directfin?.let { connection ->
+                                        DirectfinYoutubeThumbnail(connection, entry.video.id, artworkModifier)
+                                    }
+                                }, metadata = {
+                                    Text(entry.video.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    Text(entry.video.author, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                })
                             }
                         }
                     }
@@ -536,8 +548,8 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                     }
                 }
                 items(local.playlists, key = { "playlist-${it.id}" }) { playlist ->
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        YoutubeButton("${playlist.name} (${playlist.videos.size})", accent) { playlistId = playlist.id; section = YoutubeSection.PLAYLIST }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        YoutubeListLabel("${playlist.name} (${playlist.videos.size})", Modifier.weight(1f)) { playlistId = playlist.id; section = YoutubeSection.PLAYLIST }
                         YoutubeButton(stringResource(R.string.invidious_delete_playlist), accent) { confirmDelete = playlist.id }
                     }
                 }
@@ -566,13 +578,16 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                         if (remoteHistoryLoading || remoteHistoryBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
                         if (remoteHistoryError) Text(stringResource(R.string.directfin_history_load_failed), color = MaterialTheme.colorScheme.error)
                         if (remoteHistoryWriteError) Text(stringResource(R.string.directfin_history_write_failed), color = MaterialTheme.colorScheme.error)
-                        YoutubeButton(stringResource(R.string.directfin_history_refresh), accent,
-                            enabled = !remoteHistoryLoading && !remoteHistoryBusy) { remoteHistoryRequest++ }
-                        if (!remoteHistoryLoading && !remoteHistoryBusy && !remoteHistoryError) {
-                            if (displayedHistory.isEmpty()) Text(stringResource(R.string.invidious_history_empty), color = Color.LightGray)
-                            else YoutubeButton(stringResource(R.string.invidious_clear_history), accent) { confirmClear = true }
-                            if (remoteHistoryMore) YoutubeButton(stringResource(R.string.invidious_load_more), accent) { remoteHistoryLimit += 25 }
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            YoutubeButton(stringResource(R.string.directfin_history_refresh), accent,
+                                enabled = !remoteHistoryLoading && !remoteHistoryBusy) { remoteHistoryRequest++ }
+                            if (!remoteHistoryLoading && !remoteHistoryBusy && !remoteHistoryError) {
+                                if (displayedHistory.isNotEmpty()) YoutubeButton(stringResource(R.string.invidious_clear_history), accent) { confirmClear = true }
+                                if (remoteHistoryMore) YoutubeButton(stringResource(R.string.invidious_load_more), accent) { remoteHistoryLimit += 25 }
+                            }
                         }
+                        if (!remoteHistoryLoading && !remoteHistoryBusy && !remoteHistoryError && displayedHistory.isEmpty())
+                            Text(stringResource(R.string.invidious_history_empty), color = Color.LightGray)
                     } else if (displayedHistory.isEmpty()) Text(stringResource(R.string.invidious_history_empty), color = Color.LightGray)
                     else YoutubeButton(stringResource(R.string.invidious_clear_history), accent) { confirmClear = true }
                 }
@@ -606,42 +621,46 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
             }
             if (provider != null) {
                 items(visibleVideos, key = { "video-${it.id}" }) { video ->
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        var focused by remember { mutableStateOf(false) }
-                        Column(Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
-                            .clip(RoundedCornerShape(8.dp)).border(if (focused) 3.dp else 1.dp, if (focused) accent else Color.DarkGray, RoundedCornerShape(8.dp))
-                            .clickable { selectedVideo = video }.padding(5.dp)) {
-                            val artworkModifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f)
-                            val connection = selection?.directfin
-                            if (connection != null) DirectfinYoutubeThumbnail(connection, video.id, artworkModifier)
-                            else AsyncImage(model = provider.thumbnail(video), contentDescription = null, modifier = artworkModifier, contentScale = ContentScale.Crop)
-                            Text(video.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(video.author, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            val duration = video.durationSeconds
-                            if (video.live) Text(stringResource(R.string.youtube_live), color = accent)
-                            else if (duration != null) Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", color = Color.LightGray)
-                            val saved = historyById[video.id]
-                            val resumeMs = saved?.resumeStartMs() ?: 0L
-                            if (resumeMs > 0L) {
-                                val seconds = resumeMs / 1000L
-                                val label = if (seconds >= 3600L) "%d:%02d:%02d".format(seconds / 3600L, seconds / 60L % 60L, seconds % 60L)
-                                    else "%d:%02d".format(seconds / 60L, seconds % 60L)
-                                Text(stringResource(R.string.invidious_resume_at, label), color = accent)
-                            }
-                        }
-                        YoutubeButton(stringResource(R.string.invidious_details), accent) { detailVideo = video }
-                        if (section == YoutubeSection.HISTORY) YoutubeButton(stringResource(R.string.invidious_remove), accent,
-                            enabled = !remoteHistoryBusy && !remoteHistoryLoading && !remoteHistoryError) {
+                    val detailsAction = YoutubeRowAction(stringResource(R.string.invidious_details)) { detailVideo = video }
+                    val removeAction = when (section) {
+                        YoutubeSection.HISTORY -> YoutubeRowAction(stringResource(R.string.invidious_remove),
+                            !remoteHistoryBusy && !remoteHistoryLoading && !remoteHistoryError) {
                             if (remoteHistory != null) mutateRemoteHistory(video.id) else mutate { it.removeHistory(video.id) }
                         }
-                        if (section == YoutubeSection.PLAYLIST) YoutubeButton(stringResource(R.string.invidious_remove), accent,
-                            enabled = remoteAccount == null || canChangeWatchLater) {
+                        YoutubeSection.PLAYLIST -> YoutubeRowAction(stringResource(R.string.invidious_remove),
+                            remoteAccount == null || canChangeWatchLater) {
                             val id = playlistId
                             if (remoteAccount != null) {
                                 if (id == null) setRemoteWatchLater(video.id, false)
                             } else mutate { if (id == null) it.removeLater(video.id) else it.removeFromPlaylist(id, video.id) }
                         }
-                        YoutubeButton(stringResource(R.string.youtube_open_app), accent) { open(youtubeExternalUrl(video), true) }
+                        else -> null
+                    }
+                    YoutubeVideoActionsLayout(listMode, accent, listOfNotNull(detailsAction, removeAction)) { cardModifier, horizontalSummary ->
+                        var focused by remember { mutableStateOf(false) }
+                        Column(cardModifier.fillMaxWidth().onFocusChanged { focused = it.isFocused }
+                            .clip(RoundedCornerShape(8.dp)).border(if (focused) 3.dp else 1.dp, if (focused) accent else Color.DarkGray, RoundedCornerShape(8.dp))
+                            .clickable { selectedVideo = video }.padding(5.dp)) {
+                            YoutubeVideoSummary(horizontalSummary, touch, artwork = { artworkModifier ->
+                                val connection = selection?.directfin
+                                if (connection != null) DirectfinYoutubeThumbnail(connection, video.id, artworkModifier)
+                                else AsyncImage(model = provider.thumbnail(video), contentDescription = null, modifier = artworkModifier, contentScale = ContentScale.Crop)
+                            }, metadata = {
+                                Text(video.title, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                Text(video.author, color = Color.LightGray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                val duration = video.durationSeconds
+                                if (video.live) Text(stringResource(R.string.youtube_live), color = accent)
+                                else if (duration != null) Text("${duration / 60}:${(duration % 60).toString().padStart(2, '0')}", color = Color.LightGray)
+                                val saved = historyById[video.id]
+                                val resumeMs = saved?.resumeStartMs() ?: 0L
+                                if (resumeMs > 0L) {
+                                    val seconds = resumeMs / 1000L
+                                    val label = if (seconds >= 3600L) "%d:%02d:%02d".format(seconds / 3600L, seconds / 60L % 60L, seconds % 60L)
+                                        else "%d:%02d".format(seconds / 60L, seconds % 60L)
+                                    Text(stringResource(R.string.invidious_resume_at, label), color = accent)
+                                }
+                            })
+                        }
                     }
                 }
                 if (section == YoutubeSection.SEARCH && submitted.isNotBlank() && !loading && error == null && (page > 1 || videos.isNotEmpty())) item(span = { GridItemSpan(maxLineSpan) }) {
@@ -660,6 +679,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
     detailVideo?.let { video ->
         if (provider != null) YoutubeDetailsDialog(provider, video, library, accent, touch,
             onClose = { detailVideo = null }, onPlay = { detailVideo = null; selectedVideo = it },
+            onExternalApp = { item -> detailVideo = null; open(youtubeExternalUrl(item), true) },
             onChannel = { detailVideo = null; showChannel(it) }, onChange = ::mutate,
             subscriptions = subscriptions, subscriptionEnabled = canChangeSubscriptions,
             remoteSubscriptions = remoteAccount != null, subscriptionError = subscriptionsError || subscriptionWriteError,
@@ -710,15 +730,14 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
         confirmButton = { YoutubeButton(stringResource(R.string.invidious_confirm), accent) { mutate { it.deletePlaylist(id) }; confirmDelete = null } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent) { confirmDelete = null } }) }
     if (playbackSettingsOpen) {
-        YoutubePlaybackDefaultsDialog(touch, accent, profileId = currentProfile.id, allowComments = !currentProfile.isKidsProfile,
+        val editableCategories = if (!currentProfile.isKidsProfile && library != null &&
+            (selection.directfinSelected || sponsorOrigin.isNotBlank()))
+            library?.sponsorCategories ?: defaultYoutubeSponsorCategories else null
+        YoutubePlaybackDefaultsDialog(touch, accent, profileId = currentProfile.id,
+            allowComments = !currentProfile.isKidsProfile,
+            sponsorCategories = editableCategories,
+            onSponsorCategoriesSave = { categories -> mutate { it.copy(sponsorCategories = categories) } },
             onDismiss = { playbackSettingsOpen = false })
-    }
-    if (sponsorCategoriesOpen && !currentProfile.isKidsProfile && library != null) {
-        YoutubeSponsorCategoriesDialog(library?.sponsorCategories ?: defaultYoutubeSponsorCategories, touch, accent,
-            onDismiss = { sponsorCategoriesOpen = false }) { categories ->
-            mutate { it.copy(sponsorCategories = categories) }
-            sponsorCategoriesOpen = false
-        }
     }
     selectedVideo?.let { video ->
         if (provider != null && currentProfile.canOpenYoutube && (library != null || libraryError)) {
@@ -836,6 +855,7 @@ private fun YoutubeSponsorCategoriesDialog(initial: Set<String>, touch: Boolean,
 @Composable
 private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo, library: YoutubeLibrary?, accent: Color, touch: Boolean,
                                  onClose: () -> Unit, onPlay: (YoutubeVideo) -> Unit, onChannel: (YoutubeChannel) -> Unit,
+                                 onExternalApp: (YoutubeVideo) -> Unit,
                                  onChange: ((YoutubeLibrary) -> YoutubeLibrary) -> Unit,
                                  subscriptions: List<YoutubeChannel>, subscriptionEnabled: Boolean,
                                  remoteSubscriptions: Boolean, subscriptionError: Boolean, onSubscriptionRetry: () -> Unit,
@@ -851,6 +871,7 @@ private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo,
     var failed by remember(provider, video.id) { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     val focus = remember { FocusRequester() }
+    val descriptionFocus = remember(provider, video.id) { FocusRequester() }
     LaunchedEffect(provider, video.id, attempt) {
         loading = true; failed = false
         try { details = provider.details(video) }
@@ -860,11 +881,15 @@ private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo,
     }
     val item = details?.video ?: video
     val channel = item.authorId?.let { YoutubeChannel(it, item.author) }
+    val description = details?.description?.takeIf { it.isNotBlank() }
+    val descriptionUp = if (!touch && description != null)
+        Modifier.focusProperties { up = descriptionFocus } else Modifier
     YoutubeAlertDialog(accent = accent, onDismissRequest = onClose, title = { Text(item.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         text = {
             Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(item.author)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    YoutubeButton(stringResource(R.string.youtube_open_app), accent) { onExternalApp(item) }
                     if (channel != null) {
                         YoutubeButton(stringResource(R.string.invidious_view_channel), accent) { onChannel(channel) }
                         val subscribed = subscriptions.any { it.id == channel.id }
@@ -913,11 +938,59 @@ private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo,
                     Text(stringResource(R.string.invidious_details_failed))
                     YoutubeButton(stringResource(R.string.youtube_retry), accent) { provider.clearMetadataCache(); attempt++ }
                 }
-                details?.description?.takeIf { it.isNotBlank() }?.let { Text(it) }
+                description?.let { text ->
+                    if (touch) Text(text)
+                    else key(provider, video.id) {
+                        YoutubeTvDescription(text, accent, descriptionFocus, focus)
+                    }
+                }
             }
-        }, confirmButton = { Box(Modifier.focusRequester(focus)) { YoutubeButton(stringResource(R.string.invidious_play), accent) { onPlay(item) } } },
-        dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent, onClick = onClose) })
+        }, confirmButton = {
+            YoutubePill(stringResource(R.string.invidious_play), accent,
+                modifier = descriptionUp.focusRequester(focus)) { onPlay(item) }
+        }, dismissButton = {
+            YoutubePill(stringResource(R.string.youtube_cancel), accent,
+                modifier = descriptionUp, onClick = onClose)
+        })
     LaunchedEffect(touch) { if (!touch) { withFrameNanos { }; runCatching { focus.requestFocus() } } }
+}
+
+/** A bounded, independently scrollable description is a D-pad focus target on TV.
+ *  At either end, leave the arrow unconsumed so normal focus navigation can resume. */
+@Composable
+private fun YoutubeTvDescription(description: String, accent: Color,
+                                 descriptionFocus: FocusRequester, playFocus: FocusRequester) {
+    val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    val step = with(LocalDensity.current) { 72.dp.toPx() }
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box(Modifier.fillMaxWidth()
+        .heightIn(max = 200.dp)
+        .focusRequester(descriptionFocus)
+        .focusProperties { down = playFocus }
+        .onFocusChanged { focused = it.isFocused }
+        .onPreviewKeyEvent { event ->
+            if (event.type != KeyEventType.KeyDown) false
+            else {
+                val delta = when (event.key) {
+                    Key.DirectionDown -> if (scroll.canScrollForward) step else 0f
+                    Key.DirectionUp -> if (scroll.canScrollBackward) -step else 0f
+                    else -> 0f
+                }
+                if (delta == 0f) false
+                else {
+                    // Immediate steps also support repeated key events when held down.
+                    scope.launch { scroll.scrollBy(delta) }
+                    true
+                }
+            }
+        }
+        .border(2.dp, if (focused) accent else Color.Transparent, shape)
+        .focusable()
+        .padding(8.dp)) {
+        Text(description, modifier = Modifier.fillMaxWidth().verticalScroll(scroll))
+    }
 }
 
 @Composable
@@ -1141,9 +1214,168 @@ private fun YoutubeField(value: String, change: (String) -> Unit, label: String,
 
 @Composable
 internal fun YoutubeButton(label: String, accent: Color, enabled: Boolean = true, onClick: () -> Unit) {
+    YoutubePill(label, accent, enabled = enabled, onClick = onClick)
+}
+
+/** Match the Music tab's pill shape, muted outline and white TV focus treatment. */
+@Composable
+private fun YoutubePill(label: String, accent: Color, enabled: Boolean = true,
+                        selected: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(9.dp)
-    OutlinedButton(onClick = onClick, enabled = enabled, modifier = Modifier.onFocusChanged { focused = it.isFocused }
-        .border(if (focused) 2.dp else 0.dp, if (focused) accent else Color.Transparent, shape), shape = shape,
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = if (focused) accent else Color.White)) { Text(label) }
+    val shape = RoundedCornerShape(24.dp)
+    val fill = when {
+        focused && enabled -> Color.White
+        selected && enabled -> Color.White.copy(alpha = 0.26f)
+        else -> Color.Transparent
+    }
+    val content = when {
+        focused && enabled -> Color.Black
+        selected && enabled -> Color.White
+        else -> Color.White.copy(alpha = 0.72f)
+    }
+    OutlinedButton(onClick = onClick, enabled = enabled,
+        modifier = modifier.onFocusChanged { focused = it.isFocused }, shape = shape,
+        border = androidx.compose.foundation.BorderStroke(1.dp,
+            if (focused || selected) Color.Transparent else Color.White.copy(alpha = if (enabled) 0.18f else 0.08f)),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 9.dp),
+        colors = ButtonDefaults.outlinedButtonColors(containerColor = fill, contentColor = content,
+            disabledContentColor = Color.White.copy(alpha = 0.3f))) {
+        Text(label, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            fontWeight = if (selected || focused) androidx.compose.ui.text.font.FontWeight.Bold
+            else androidx.compose.ui.text.font.FontWeight.SemiBold)
+    }
+}
+
+@Composable
+private fun YoutubeSettingsGear(onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)
+        .onFocusChanged { focused = it.isFocused }
+        .clip(CircleShape).background(if (focused) Color.White else Color.White.copy(alpha = 0.12f))) {
+        Icon(Icons.Default.Settings, contentDescription = stringResource(R.string.settings),
+            tint = if (focused) Color.Black else Color.White, modifier = Modifier.size(24.dp))
+    }
+}
+
+@Composable
+private fun YoutubeListLabel(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Text(label, modifier = modifier.heightIn(min = 48.dp)
+        .onFocusChanged { focused = it.isFocused }
+        .clip(RoundedCornerShape(8.dp))
+        .background(if (focused) Color.White else Color.Transparent)
+        .clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        color = if (focused) Color.Black else Color.White,
+        style = MaterialTheme.typography.bodyLarge, maxLines = 3, overflow = TextOverflow.Ellipsis)
+}
+
+private data class YoutubeRowAction(
+    val label: String,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit,
+)
+
+/** Keep each collection item's actions beside its card and explicitly route D-pad focus
+ *  between enabled controls in the same item, rather than relying on grid geometry. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun YoutubeVideoActionsLayout(
+    listMode: Boolean,
+    accent: Color,
+    actions: List<YoutubeRowAction>,
+    card: @Composable (Modifier, Boolean) -> Unit,
+) {
+    if (!listMode) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            card(Modifier, false)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                actions.forEach { action ->
+                    YoutubeButton(action.label, accent, enabled = action.enabled, onClick = action.onClick)
+                }
+            }
+        }
+        return
+    }
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val compact = maxWidth < 560.dp
+        val columns = if (compact) 1 else 2
+        val actionsWidth = if (compact) minOf(maxWidth * 0.42f, 160.dp)
+            else minOf(maxWidth * 0.38f, 380.dp)
+        val horizontalSummary = maxWidth - actionsWidth - 12.dp >= 330.dp
+        val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+        val cardFocus = remember { FocusRequester() }
+        val actionFocus = remember(actions.size) { List(actions.size) { FocusRequester() } }
+        val enabledIndices = actions.indices.filter { actions[it].enabled }
+        val cardModifier = Modifier.focusRequester(cardFocus).focusProperties {
+            enabledIndices.firstOrNull()?.let { index ->
+                if (rtl) left = actionFocus[index] else right = actionFocus[index]
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.weight(1f)) {
+                card(cardModifier, horizontalSummary)
+            }
+            Column(Modifier.width(actionsWidth), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                actions.indices.chunked(columns).forEach { rowIndices ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        rowIndices.forEach { index ->
+                            val action = actions[index]
+                            val previous = rowIndices.lastOrNull { it < index && actions[it].enabled }
+                            val next = rowIndices.firstOrNull { it > index && actions[it].enabled }
+                            val row = index / columns
+                            val column = index % columns
+                            // Skip disabled actions and keep the nearest column when moving vertically.
+                            val above = enabledIndices.filter { it / columns < row }
+                                .maxOfOrNull { it / columns }?.let { targetRow ->
+                                    enabledIndices.filter { it / columns == targetRow }
+                                        .minByOrNull { kotlin.math.abs(it % columns - column) }
+                                }
+                            val below = enabledIndices.filter { it / columns > row }
+                                .minOfOrNull { it / columns }?.let { targetRow ->
+                                    enabledIndices.filter { it / columns == targetRow }
+                                        .minByOrNull { kotlin.math.abs(it % columns - column) }
+                                }
+                            val towardCard = previous?.let { actionFocus[it] } ?: cardFocus
+                            val modifier = Modifier.weight(1f).focusRequester(actionFocus[index]).focusProperties {
+                                if (rtl) {
+                                    right = towardCard
+                                    next?.let { left = actionFocus[it] }
+                                } else {
+                                    left = towardCard
+                                    next?.let { right = actionFocus[it] }
+                                }
+                                above?.let { up = actionFocus[it] }
+                                below?.let { down = actionFocus[it] }
+                            }
+                            YoutubePill(action.label, accent, enabled = action.enabled,
+                                modifier = modifier, onClick = action.onClick)
+                        }
+                        // Keep the last single button aligned with the first column on wide screens.
+                        if (columns == 2 && rowIndices.size == 1) Spacer(Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Library cards retain the same authenticated artwork and metadata as grid cards. */
+@Composable
+private fun YoutubeVideoSummary(listMode: Boolean, touch: Boolean,
+                                artwork: @Composable (Modifier) -> Unit,
+                                metadata: @Composable () -> Unit) {
+    if (listMode) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            artwork(Modifier.width(if (touch) 112.dp else 184.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) { metadata() }
+        }
+    } else {
+        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            artwork(Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+            metadata()
+        }
+    }
 }

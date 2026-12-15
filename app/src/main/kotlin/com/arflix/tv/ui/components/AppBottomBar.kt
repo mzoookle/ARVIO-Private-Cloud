@@ -234,8 +234,8 @@ val bottomBarItems = listOf(
     BottomBarItem(R.string.search, Icons.Default.Search, "search", Icons.Outlined.Search),
     BottomBarItem(R.string.nav_library, Icons.Default.Bookmark, "watchlist", Icons.Outlined.BookmarkBorder),
     BottomBarItem(R.string.topbar_tv, Icons.Default.LiveTv, "tv", Icons.Outlined.LiveTv),
-    BottomBarItem(R.string.nav_music, Icons.Default.LibraryMusic, "music", Icons.Outlined.LibraryMusic),
     BottomBarItem(R.string.youtube_title, Icons.Default.PlayCircle, "youtube", Icons.Outlined.PlayCircle),
+    BottomBarItem(R.string.nav_music, Icons.Default.LibraryMusic, "music", Icons.Outlined.LibraryMusic),
 )
 
 /** The tab switch a phone tab follows: Music has its own, apart from the TV one ("music"). */
