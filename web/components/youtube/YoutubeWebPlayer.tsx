@@ -8,7 +8,7 @@ import { useSponsorPolicy } from "@/lib/youtube/sponsorSync";
 import { SponsorTracker, type SponsorPolicy } from "@/lib/youtube/sponsor";
 import { YoutubeSponsorTimeline } from "./YoutubeSponsorTimeline";
 import { YoutubeCommentsPanel } from "./YoutubeCommentsPanel";
-import { readYoutubePlaybackDefaults, preferredYoutubeQuality } from "@/lib/youtube/playbackDefaults";
+import { readScopedYoutubePlaybackDefaults, saveScopedYoutubePlaybackDefaults, preferredYoutubeQuality, type KidsPlaybackScope } from "@/lib/youtube/playbackDefaults";
 import "./youtube.css";
 import "./youtube-web-player.css";
 
@@ -19,6 +19,7 @@ const fullscreenKey = "arvio.web.youtube.start-fullscreen.v1";
 
 /** One playback session across retries. Never store resolved stream URLs. */
 export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, profileId, kids, historyAvailable, initialPositionMs = 0, onCheckpoint}: Props) {
+  const kidsScope=kids?{account:accountId,profile:profileId}:undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   const sponsor = useSponsorPolicy(accountId, profileId, kids);
   const [tracker] = useState(() => new SponsorTracker());
@@ -40,7 +41,7 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
     return ok;
   }, historyEnabled));
   useEffect(() => {
-    try { setStartFullscreen(localStorage.getItem(fullscreenKey) === "true"); } catch { /* optional device preference */ }
+    try { setStartFullscreen(kidsScope?readScopedYoutubePlaybackDefaults(kidsScope).startFullscreen:localStorage.getItem(fullscreenKey) === "true"); } catch { /* optional device preference */ }
     const node = dialog.current;
     if (!node) return;
     const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -52,7 +53,7 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
   }, []);
   function rememberFullscreen(value: boolean) {
     setStartFullscreen(value);
-    try { localStorage.setItem(fullscreenKey, String(value)); } catch { /* optional device preference */ }
+    try { if(kidsScope)saveScopedYoutubePlaybackDefaults({...readScopedYoutubePlaybackDefaults(kidsScope),startFullscreen:value},false,kidsScope);else localStorage.setItem(fullscreenKey, String(value)); } catch { /* optional device preference */ }
   }
   return <dialog ref={dialog} className={`yt-web-player${failure ? " is-failure" : ""}`} aria-label={video.title}
     onCancel={event=>{event.preventDefault();if(!document.fullscreenElement)onClose();}} onKeyDown={event=>{
@@ -60,13 +61,13 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
     }}>
     {failure ? <><header className="yt-heading"><h2>{video.title}</h2><button type="button" className="yt-button" autoFocus onClick={onClose}><X size={18}/>Close</button></header><div role="alert" className="yt-web-failure"><p>{failure}</p>
       <button type="button" className="yt-button" onClick={()=>{setFailure("");setAttempt(n=>n+1);}}><RotateCw size={16}/>Retry playback</button></div><div className="yt-actions"><a className="yt-button" href={provider.watchUrl(video)} target="_blank" rel="noopener noreferrer"><ExternalLink size={16}/>Open in Invidious</a></div></>
-      : <DashSurface key={attempt} provider={provider} origin={origin} video={video} onFailure={setFailure}
+      : <DashSurface kidsScope={kidsScope} key={attempt} provider={provider} origin={origin} video={video} onFailure={setFailure}
           onClose={onClose} allowComments={!kids && !video.live} historyEnabled={historyEnabled} syncFailed={syncFailed} sponsorError={sponsor.error} position={position} queue={queue} sponsorPolicy={sponsor.policy} sponsorTracker={tracker} sponsorAuto={sponsorAuto} onSponsorAuto={setSponsorAuto} startFullscreen={startFullscreen} onStartFullscreen={rememberFullscreen}/>}
   </dialog>;
 }
 
-function DashSurface({provider, origin, video, onFailure, onClose, allowComments, historyEnabled, syncFailed, sponsorError, position, queue, sponsorPolicy, sponsorTracker, sponsorAuto, onSponsorAuto, startFullscreen, onStartFullscreen}: Pick<Props,"provider"|"origin"|"video"> & {
-  onFailure: (message: string)=>void; onClose:()=>void; allowComments:boolean; historyEnabled:boolean; syncFailed:boolean; sponsorError?:string; position: {current: number}; queue: YoutubeCheckpointQueue;
+function DashSurface({kidsScope,provider, origin, video, onFailure, onClose, allowComments, historyEnabled, syncFailed, sponsorError, position, queue, sponsorPolicy, sponsorTracker, sponsorAuto, onSponsorAuto, startFullscreen, onStartFullscreen}: Pick<Props,"provider"|"origin"|"video"> & {
+  kidsScope?: KidsPlaybackScope; onFailure: (message: string)=>void; onClose:()=>void; allowComments:boolean; historyEnabled:boolean; syncFailed:boolean; sponsorError?:string; position: {current: number}; queue: YoutubeCheckpointQueue;
   sponsorPolicy: SponsorPolicy; sponsorTracker: SponsorTracker; sponsorAuto: boolean; onSponsorAuto: (value:boolean)=>void;
   startFullscreen: boolean; onStartFullscreen: (value: boolean) => void;
 }) {
@@ -90,7 +91,7 @@ function DashSurface({provider, origin, video, onFailure, onClose, allowComments
   const [playing, setPlaying] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [playbackDefaults] = useState(readYoutubePlaybackDefaults);
+  const [playbackDefaults] = useState(()=>readScopedYoutubePlaybackDefaults(kidsScope));
   const [commentsOpen, setCommentsOpen] = useState(playbackDefaults.showComments);
   const showComments = allowComments && commentsOpen && !fullscreen;
   const hideTimer = useRef<number | undefined>(undefined);

@@ -14,9 +14,9 @@ function checkAccount(accountId: string) {
 function announce() { window.dispatchEvent(new Event(change)); }
 /** Fresh, serialized account mutation; checkpoint writes never depend on a mounted React hook. */
 export async function saveYoutubeCheckpoint(accountId: string | undefined, profileId: string, video: YoutubeVideo,
-    checkpoint: YoutubeCheckpoint, first: boolean): Promise<boolean> {
+    checkpoint: YoutubeCheckpoint, first: boolean, localOnly = false): Promise<boolean> {
   try {
-    if (accountId) {
+    if (accountId && !localOnly) {
       checkAccount(accountId);
       await mutateCloudPayload(authClient, root => {
         checkAccount(accountId);
@@ -27,7 +27,7 @@ export async function saveYoutubeCheckpoint(accountId: string | undefined, profi
       });
       checkAccount(accountId);
     } else {
-      const key = `arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
+      const key = libraryStorageKey(accountId,profileId,localOnly);
       const raw = window.localStorage.getItem(key);
       const root = raw ? record(JSON.parse(raw)) : {};
       const before = readLibrary(root, profileId);
@@ -82,8 +82,12 @@ export async function saveSyncedYoutubeOrigin(accountId:string|undefined,value:s
 // Local-only library is scoped to the guest profile. Signed-in users operate on a fresh cloud
 // snapshot, never on another account's local data. Failed writes are surfaced instead of silently
 // claiming success. This intentionally requires Cloud connectivity for signed-in library edits.
-export function useYoutubeLibrary(accountId:string|undefined,profileId:string) {
-  const key=`arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
+function libraryStorageKey(accountId:string|undefined,profileId:string,localOnly:boolean){
+  return localOnly?'arvio.web.youtube.kids.library.v1:'+JSON.stringify([accountId??null,profileId]):`arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
+}
+export function useYoutubeLibrary(accountId:string|undefined,profileId:string,localOnly=false) {
+  const cloudAccount=localOnly?undefined:accountId;
+  const key=libraryStorageKey(accountId,profileId,localOnly);
   const [library,setLibrary]=useState<YoutubeLibrary>(emptyLibrary);
   const [ready,setReady]=useState(false);
   const [error,setError]=useState("");
@@ -102,9 +106,9 @@ export function useYoutubeLibrary(accountId:string|undefined,profileId:string) {
       reading=true;
       const version=revision.current;
       try {
-        if(accountId) checkAccount(accountId);
-        const root=accountId ? await pullRawPayload(authClient) : localRoot();
-        if(accountId) checkAccount(accountId);
+        if(cloudAccount) checkAccount(cloudAccount);
+        const root=cloudAccount ? await pullRawPayload(authClient) : localRoot();
+        if(cloudAccount) checkAccount(cloudAccount);
         if(generation.current===id && revision.current===version && !pending.current) {adopt(readLibrary(root,profileId));setReady(true);setError("");}
       } catch {if(generation.current===id) setError("Could not load YouTube library. Retry when Cloud is available.");}
       finally {reading=false;}
@@ -112,20 +116,20 @@ export function useYoutubeLibrary(accountId:string|undefined,profileId:string) {
     void refresh(); const timer=window.setInterval(refresh,15000);
     window.addEventListener(change,refresh);window.addEventListener("focus",refresh);
     return ()=>{generation.current++;window.clearInterval(timer);window.removeEventListener(change,refresh);window.removeEventListener("focus",refresh);};
-  },[accountId,profileId,key]);
+  },[cloudAccount,profileId,key]);
   async function edit(field:LibraryField, transform:(lib:YoutubeLibrary)=>YoutubeLibrary) {
     const id=generation.current;
     revision.current++;pending.current++;setBusy(true);
     try {
-      if(accountId) {
-        checkAccount(accountId);
+      if(cloudAccount) {
+        checkAccount(cloudAccount);
         await mutateCloudPayload(authClient,root=>{
-          checkAccount(accountId);
+          checkAccount(cloudAccount);
           requireYoutubeProfileNotDeleted(root, profileId);
           const before=readLibrary(root,profileId);
           writeField(root,profileId,field,transform(before));
         });
-        checkAccount(accountId);
+        checkAccount(cloudAccount);
         const root=await pullRawPayload(authClient);
         if(generation.current===id) adopt(readLibrary(root,profileId));
         announce();

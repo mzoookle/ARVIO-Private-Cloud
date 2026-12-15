@@ -7,11 +7,12 @@ import { youtubeQualities, type YoutubeQuality } from '@/lib/youtube/quality';
 import { Maximize, Minimize, Settings, X } from 'lucide-react';
 import { useAppPick } from '@/lib/store';
 import { directfinOwner } from '@/lib/youtube/directfinConfig';
-import { directfinCaptions, preferredDirectfinQuality, readDirectfinPlayerDefaults, saveDirectfinPlayerDefaults, type DirectfinCaption, type DirectfinPlayerDefaults } from '@/lib/youtube/directfinFeatures';
+import { directfinCaptions, preferredDirectfinQuality, readDirectfinPlayerDefaults, saveDirectfinPlayerDefaults, readKidsDirectfinPlayerDefaults, saveKidsDirectfinPlayerDefaults, type DirectfinCaption, type DirectfinPlayerDefaults } from '@/lib/youtube/directfinFeatures';
 import { useSponsorPolicy, saveSponsorCategories } from '@/lib/youtube/sponsorSync';
 import { parseSponsorSegments, SponsorTracker, sponsorCategories, sponsorLabels, type SponsorCategory, type SponsorPolicy } from '@/lib/youtube/sponsor';
 import { YoutubeSponsorTimeline } from './YoutubeSponsorTimeline';
 import { useDirectfinProgress } from './useDirectfinProgress';
+import { useDirectfinKidsProgress } from './useDirectfinKidsProgress';
 import { DirectfinAccountActions } from './DirectfinAccountActions';
 import './youtube.css';
 import './youtube-web-player.css';
@@ -23,7 +24,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
   const {auth,activeProfile,profiles}=useAppPick('auth','activeProfile','profiles');
   const accountId=auth?.userId,profileId=activeProfile?.id??'',kids=activeProfile?.isKidsProfile===true;
   const owner=directfinOwner(activeProfile,profiles);
-  const [defaults,setDefaults]=useState(()=>readDirectfinPlayerDefaults(accountId,owner));
+  const [defaults,setDefaults]=useState(()=>kids?readKidsDirectfinPlayerDefaults(accountId,profileId,owner):readDirectfinPlayerDefaults(accountId,owner));
   const initialDefaults=useRef(defaults);
   const [autoSkip,setAutoSkip]=useState(defaults.autoSkip),[tracker]=useState(()=>new SponsorTracker());
   const sponsor=useSponsorPolicy(accountId,profileId,kids);
@@ -55,6 +56,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
   },[client,video.id]);
   const resume=useRef({time:0,play:true});
   const accountResume=useDirectfinProgress(client,video.id,!!activeProfile&&!kids,media,resume);
+  useDirectfinKidsProgress(accountId,profileId,video,kids,media,resume);
   const selectDash=useRef<(id:string)=>void>(()=>{});
   const [attempt,setAttempt]=useState(0),[formats,setFormats]=useState<DirectfinProgressiveFormat[]>([]),[index,setIndex]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [mode,setMode]=useState<PlaybackMode>('dash'),[dashAvailable,setDashAvailable]=useState(false),[dashQualities,setDashQualities]=useState<YoutubeQuality[]>([]),[dashQuality,setDashQuality]=useState('auto'),[status,setStatus]=useState(''),[notice,setNotice]=useState('');
@@ -170,7 +172,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
     if(document.fullscreenElement===stage)void document.exitFullscreen().catch(()=>setSettingsMessage('Could not exit fullscreen.'));
     else if(stage.requestFullscreen)void stage.requestFullscreen().catch(()=>setSettingsMessage('Fullscreen unavailable.'));
   }
-  function persist(){try{saveDirectfinPlayerDefaults(accountId,owner,kids,{...defaults,autoSkip});setSettingsMessage('Playback defaults saved for this browser.');}catch{setSettingsMessage('Could not save playback defaults.');}}
+  function persist(){try{if(kids)saveKidsDirectfinPlayerDefaults(accountId,profileId,defaults);else saveDirectfinPlayerDefaults(accountId,owner,false,{...defaults,autoSkip});setSettingsMessage('Playback defaults saved for this browser.');}catch{setSettingsMessage('Could not save playback defaults.');}}
   function saveCategories(){if(kids||!sponsor.ready||sponsor.error||!draftCategories)return;setSaving(true);setSettingsMessage('');void saveSponsorCategories(accountId,profileId,false,draftCategories).then(()=>{setDraftCategories(null);setSettingsMessage('SponsorBlock categories saved.');},()=>setSettingsMessage('Could not save SponsorBlock categories.')).finally(()=>setSaving(false));}
   function remember(){const node=media.current;if(node&&Number.isFinite(node.currentTime))resume.current={time:node.currentTime,play:!node.paused};}
   function choose(next:number){if(next===index||!formats[next])return;remember();setIndex(next);}
@@ -182,13 +184,14 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
     {adaptive?<label>Quality <select value={dashQuality} onChange={e=>selectDash.current(e.target.value)}><option value="auto">Auto</option>{dashQualities.map(row=><option key={row.id} value={row.id}>{row.label}</option>)}</select></label>:<label>Quality <select value={index} onChange={e=>choose(Number(e.target.value))}>{formats.map((row,i)=><option key={i} value={i}>{row.label}</option>)}</select></label>}
     <label>Captions <select value={caption} disabled={captionLoading} onChange={e=>{setCaptionNotice('');setCaption(e.target.value);}}><option value="">Off</option>{captions.map(row=><option key={row.label} value={row.label}>{row.label}</option>)}</select></label>
     <button className="yt-player-action" type="button" onClick={retry}>Refresh stream</button>
-    {!kids&&<><div className="yt-web-status">Defaults for this browser and profile</div>
+    <><div className="yt-web-status">Defaults for this browser and profile</div>
       <label>Preferred quality <select value={defaults.height??'auto'} onChange={e=>setDefaults(v=>({...v,height:e.target.value==='auto'?null:Number(e.target.value)}))}><option value="auto">Auto</option>{[2160,1440,1080,720,480,360,240,144].map(q=><option key={q} value={q}>{q}p</option>)}</select></label>
       <label>Preferred codec <select value={defaults.codec} onChange={e=>setDefaults(v=>({...v,codec:e.target.value as DirectfinPlayerDefaults['codec']}))}>{['auto','H.264','VP9','AV1'].map(c=><option key={c} value={c}>{c}</option>)}</select></label>
       <label>Preferred captions <select value={defaults.caption} onChange={e=>setDefaults(v=>({...v,caption:e.target.value}))}><option value="">Off</option>{Array.from(new Set([defaults.caption,...captions.map(row=>row.language)].filter(Boolean))).map(lang=><option key={lang} value={lang}>{lang}</option>)}</select></label>
-      <label><input type="checkbox" checked={autoSkip} onChange={e=>setAutoSkip(e.target.checked)}/> Auto skip SponsorBlock</label>
+      {!kids&&<label><input type="checkbox" checked={autoSkip} onChange={e=>setAutoSkip(e.target.checked)}/> Auto skip SponsorBlock</label>}
       <button type="button" className="yt-player-action" onClick={persist}>Save playback defaults</button>
-      <div className="yt-web-status">SponsorBlock categories</div>
+      </>
+    {!kids&&<><div className="yt-web-status">SponsorBlock categories</div>
       {sponsorCategories.map(c=><label key={c}><input type="checkbox" disabled={!sponsor.ready||!!sponsor.error||saving} checked={(draftCategories??sponsor.policy.categories).includes(c)} onChange={e=>{const checked=e.target.checked;setDraftCategories(prior=>{const value=prior??sponsor.policy.categories;return checked?[...value,c]:value.filter(x=>x!==c);});}}/>{sponsorLabels[c]}</label>)}
       <button type="button" className="yt-player-action" disabled={!draftCategories||saving||!sponsor.ready||!!sponsor.error} onClick={saveCategories}>Save categories</button>
     </>}
@@ -204,7 +207,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
           {captionNotice&&<p className="yt-player-message" role="status">{captionNotice}</p>}{sponsor.error&&<p className="yt-player-message" role="status">{sponsor.error}</p>}{notice&&<p className="yt-player-message" role="status">{notice}</p>}
         </div>}
       </div>
-      {!kids&&<DirectfinAccountActions client={client} video={video}/>}
+      <DirectfinAccountActions client={client} video={video}/>
       {error&&<div role="alert" className="yt-actions"><span>{error}</span><button className="yt-button yt-pill" onClick={retry}>Retry playback</button></div>}
     </div>
   </dialog>;

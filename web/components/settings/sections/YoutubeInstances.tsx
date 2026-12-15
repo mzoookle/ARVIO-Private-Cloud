@@ -8,8 +8,7 @@ import { sponsorOrigin } from "@/lib/youtube/sponsor";
 import { useDirectfinPreference, writeDirectfinPreference } from "@/lib/youtube/directfinPreference";
 import { DirectfinYoutubeTransport, directfinDiagnosticMessage } from "@/lib/youtube/directfinTransport";
 import type { YoutubeProfileScope, YoutubeBackend } from "@/lib/youtube/directfinConfig";
-import { Group, SectionHeader } from "../ui";
-import "@/components/youtube/youtube.css";
+import { Group, SectionHeader, Segmented, ScopeBadge } from "../ui";
 
 export function YoutubeInstancesSection() {
   const {auth,activeProfile}=useAppPick("auth","activeProfile");
@@ -34,16 +33,15 @@ function AdultInstances({accountId,profile}:{accountId?:string;profile:YoutubePr
   const youtube=useSyncedYoutubeOrigin(accountId);
   const sponsor=useSponsorPolicy(accountId,profileId,false);
   return <><SectionHeader title="YouTube" description="Choose a YouTube backend for this profile on this browser."/>
-    <Group title="YouTube backend"><div className="yt-actions" role="group" aria-label="YouTube backend">
-      <button type="button" className="yt-button yt-pill" aria-pressed={mode==='invidious'} onClick={()=>choose('invidious')}>Invidious</button>
-      <button type="button" className="yt-button yt-pill" aria-pressed={mode==='directfin'} onClick={()=>choose('directfin')}>Directfin</button>
-    </div><p>Switching to Invidious clears the saved Directfin credential on this browser.</p>{modeError&&<p role="alert">{modeError}</p>}</Group>
-    {mode==='directfin'?<Group title="Directfin"><DirectfinEditor key={local.revision||'new'} accountId={accountId} profile={profile} savedOrigin={connection?.origin??''} saved={!!connection} onSaved={()=>setDraftMode(null)}/></Group>:<>
-    <Group title="Invidious"><OriginEditor label="Invidious instance URL" value={youtube.origin} ready={youtube.ready&&!youtube.error} error={youtube.error} validate={raw=>{
+    <Group title="YouTube backend" description={<>Select the service used to browse and play videos. <ScopeBadge scope="browser"/></>}>
+      <div className="st-tabs"><Segmented label="YouTube backend" value={mode} onChange={choose} options={[["invidious","Invidious"],["directfin","Directfin"]]}/></div>
+      <p className="st-note">Switching to Invidious clears the saved Directfin credential on this browser.</p>{modeError&&<p className="st-error" role="alert">{modeError}</p>}</Group>
+    {mode==='directfin'?<Group title="Directfin" description={<>Connect the Invidious-compatible HTTPS API with your personal key. <ScopeBadge scope="browser"/></>}><DirectfinEditor key={local.revision||'new'} accountId={accountId} profile={profile} savedOrigin={connection?.origin??''} saved={!!connection} onSaved={()=>setDraftMode(null)}/></Group>:<>
+    <Group title="Invidious" description={<>Set the instance used for browsing and playback. <ScopeBadge scope={accountId?"all":"browser"}/></>}><OriginEditor label="Invidious instance URL" value={youtube.origin} ready={youtube.ready&&!youtube.error} error={youtube.error} validate={raw=>{
       const value=raw.trim()?normalizeYoutubeOrigin(raw):"";
       return value&&window.location.protocol==="https:"&&!value.startsWith("https://")?null:value;
     }} save={value=>saveSyncedYoutubeOrigin(accountId,value)}/></Group>
-    <Group title="SponsorBlock"><OriginEditor label="SponsorBlock instance URL" value={sponsor.policy.origin} ready={sponsor.ready&&!sponsor.error} error={sponsor.error} validate={raw=>sponsorOrigin(raw.trim())} save={value=>saveSponsorOrigin(accountId,profileId,false,value)}/></Group></>}
+    <Group title="SponsorBlock" description={<>Set the SponsorBlock instance. <ScopeBadge scope={accountId?"all":"browser"}/></>}><OriginEditor label="SponsorBlock instance URL" value={sponsor.policy.origin} ready={sponsor.ready&&!sponsor.error} error={sponsor.error} validate={raw=>sponsorOrigin(raw.trim())} save={value=>saveSponsorOrigin(accountId,profileId,false,value)}/></Group></>}
   </>;
 }
 function DirectfinEditor({accountId,profile,savedOrigin,saved,onSaved}:{accountId?:string;profile:YoutubeProfileScope;savedOrigin:string;saved:boolean;onSaved:()=>void}) {
@@ -67,21 +65,23 @@ function DirectfinEditor({accountId,profile,savedOrigin,saved,onSaved}:{accountI
     try{writeDirectfinPreference(accountId,profile,{backend:'directfin',connection:null});onSaved();setMessage('Disconnected.');}
     catch{setMessage('Could not clear the local connection.');}
   }
-  return <form className="yt-config" autoComplete="off" onSubmit={event=>{event.preventDefault();void save();}}>
-    <p>{saved?'A Directfin connection is saved on this browser. Enter the personal key again to replace or retest it.':'Configure the Directfin Invidious-compatible HTTPS listener and personal API key.'}</p>
-    <label>Directfin API URL<input type="url" required value={origin} disabled={busy} onChange={e=>setOrigin(e.target.value)} placeholder="https://directfin.example.net"/></label>
-    <label>Personal API key<input type="password" autoComplete="off" spellCheck={false} required value={key} disabled={busy} onChange={e=>setKey(e.target.value)}/></label>
-    <p>Stored only in this browser, not synchronized to Private Cloud. Use a trusted browser; scripts on this origin can access local storage.</p>
-    <p>SponsorBlock is provided by Directfin. Playback and account features will be enabled in subsequent updates.</p>
-    {message&&<p role="status">{message}</p>}
-    <div className="yt-actions"><button type="submit" className="yt-button yt-primary" disabled={busy||!key.trim()||!origin.trim()}>{busy?'Testing…':'Test connection and save'}</button><button type="button" className="yt-button" onClick={disconnect}>Disconnect</button></div>
-  </form>;
+  return <>
+    <div className="st-item"><div className="st-item-main"><strong>Directfin API</strong><span className="st-item-sub">{saved?'Connection saved on this browser.':'No saved connection.'}</span></div><span className={`st-status ${saved?'st-status-ok':'st-status-off'}`}>{saved?'Saved':'Not configured'}</span></div>
+    <form className="st-form" autoComplete="off" onSubmit={event=>{event.preventDefault();void save();}}>
+      <input className="st-input" aria-label="Directfin API URL" type="url" required value={origin} disabled={busy} onChange={e=>setOrigin(e.target.value)} placeholder="https://directfin.example.net"/>
+      <input className="st-input" aria-label="Personal API key" placeholder={saved?'Personal API key (re-enter to retest)':'Personal API key'} type="password" autoComplete="new-password" spellCheck={false} required value={key} disabled={busy} onChange={e=>setKey(e.target.value)}/>
+      <span className="st-row-hint">Credentials stay in this browser, not Private Cloud. Use a trusted browser; scripts on this origin can access local storage.</span>
+      <span className="st-row-hint">Directfin provides playback, captions and SponsorBlock. Adult account features require browser account access on the server. Kids use a local library.</span>
+      {message&&<span className="st-row-hint" role="status">{message}</span>}
+      <div className="st-form-actions"><button type="submit" className="st-btn is-primary" disabled={busy||!key.trim()||!origin.trim()}>{busy?'Testing…':'Test connection and save'}</button><button type="button" className="st-btn" disabled={!saved&&!busy} onClick={disconnect}>Disconnect</button></div>
+    </form>
+  </>;
 }
 function OriginEditor({label,value,ready,error,validate,save}:{label:string;value:string;ready:boolean;error?:string;validate:(value:string)=>string|null;save:(value:string)=>Promise<void>}) {
   const [draft,setDraft]=useState<string|null>(null),[busy,setBusy]=useState(false),[message,setMessage]=useState("");
-  return <form className="yt-config" onSubmit={event=>{event.preventDefault();const next=validate(draft??value);if(next===null){setMessage("Enter a valid origin without credentials or a path. HTTPS is required for secure playback.");return;}setBusy(true);setMessage("");void save(next).then(()=>{setDraft(next);setMessage(next?"Saved.":"Disabled.");},()=>setMessage("Could not save the server setting. Try again.")).finally(()=>setBusy(false));}}>
-    <label>{label}<input type="url" value={draft??value} disabled={!ready||busy} onChange={event=>setDraft(event.target.value)} placeholder="https://example.net" style={{width:"100%"}}/></label>
-    {error&&<p role="alert">{error}</p>}{message&&<p role="status">{message}</p>}
-    <div className="yt-actions"><button type="submit" className="yt-button" disabled={!ready||busy}>Save</button><button type="button" className="yt-button" disabled={!ready||busy} onClick={()=>setDraft("")}>Clear (then Save to disable)</button></div>
+  return <form className="st-form" onSubmit={event=>{event.preventDefault();const next=validate(draft??value);if(next===null){setMessage("Enter a valid origin without credentials or a path. HTTPS is required for secure playback.");return;}setBusy(true);setMessage("");void save(next).then(()=>{setDraft(next);setMessage(next?"Saved.":"Disabled.");},()=>setMessage("Could not save the server setting. Try again.")).finally(()=>setBusy(false));}}>
+    <input className="st-input" aria-label={label} type="url" value={draft??value} disabled={!ready||busy} onChange={event=>setDraft(event.target.value)} placeholder="https://example.net"/>
+    {error&&<span className="st-row-hint" role="alert">{error}</span>}{message&&<span className="st-row-hint" role="status">{message}</span>}
+    <div className="st-form-actions"><button type="submit" className="st-btn is-primary" disabled={!ready||busy}>Save</button><button type="button" className="st-btn" disabled={!ready||busy} onClick={()=>setDraft("")}>Clear (then Save to disable)</button></div>
   </form>;
 }

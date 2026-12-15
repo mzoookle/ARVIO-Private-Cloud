@@ -1,5 +1,10 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
+import { useAppPick } from '@/lib/store';
+import { useDirectfinKids, editKidsLibrary } from '@/lib/youtube/useDirectfinKids';
+import { directfinOwner } from '@/lib/youtube/directfinConfig';
+import { readKidsDirectfinPlayerDefaults, saveKidsDirectfinPlayerDefaults, type DirectfinPlayerDefaults } from '@/lib/youtube/directfinFeatures';
+import { setKidsSubscription } from '@/lib/youtube/directfinKids';
 import { Search, Settings } from 'lucide-react';
 import { DirectfinYoutubeTransport, directfinDiagnosticMessage, type DirectfinSearchVideo } from '@/lib/youtube/directfinTransport';
 import { DirectfinPlayer } from './DirectfinPlayer';
@@ -10,13 +15,16 @@ import './youtube.css';
 /** Directfin search, playback and adult account library. */
 type LibraryTab = 'History'|'Subscriptions'|'Feed'|'Playlists'|'Watch Later';
 export function DirectfinYoutubeScreen({client,onConfigure,kids}:{client:DirectfinYoutubeTransport|null;onConfigure:()=>void;kids:boolean}) {
+  const {auth,activeProfile,profiles}=useAppPick('auth','activeProfile','profiles');
+  const [showDefaults,setShowDefaults]=useState(false);
   const [draft,setDraft]=useState(''),[query,setQuery]=useState(''),[attempt,setAttempt]=useState(0);
   const [tab,setTab]=useState<'Search'|LibraryTab>('Search');
   return <section className="screen yt-screen">
-    <div className="yt-heading"><h1>YouTube</h1>{!kids&&<button className="yt-button yt-pill" onClick={onConfigure} aria-label="YouTube instance settings"><Settings size={18}/> Settings</button>}</div>
-    {!kids&&client&&<nav className="yt-actions yt-account-tabs" aria-label="YouTube library">{(['Search','History','Subscriptions','Feed','Playlists','Watch Later'] as const).map(t=><button key={t} className="yt-button yt-pill" aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>}
-    {(kids||tab==='Search'||!client)?<><form className="yt-search" onSubmit={e=>{e.preventDefault();setQuery(draft.trim().slice(0,200));setAttempt(n=>n+1);}}><label><Search size={20}/><input aria-label="Search YouTube videos" value={draft} maxLength={200} onChange={e=>setDraft(e.target.value)} placeholder="Search YouTube videos"/></label><button className="yt-button yt-pill" type="submit" disabled={!client||!draft.trim()}>Search</button></form>
-    <DirectfinSearch key={JSON.stringify([query,attempt])} client={client} query={query} onConfigure={kids?undefined:onConfigure}/></>:<DirectfinLibrary key={tab} client={client} tab={tab}/>}
+    <div className="yt-heading"><h1>YouTube</h1>{!kids&&<button className="yt-button yt-pill" onClick={onConfigure} aria-label="YouTube instance settings"><Settings size={18}/> Settings</button>}{kids&&client&&<button className="yt-button yt-pill" aria-expanded={showDefaults} onClick={()=>setShowDefaults(v=>!v)}><Settings size={18}/> Playback settings</button>}</div>
+    {kids&&showDefaults&&activeProfile?.allowKidsYoutube===true&&<KidsPlaybackSettings account={auth?.userId} profile={activeProfile.id} owner={directfinOwner(activeProfile,profiles)} onClose={()=>setShowDefaults(false)}/>}
+    {client&&<nav className="yt-actions yt-account-tabs" aria-label="YouTube library">{(kids?(['Search','History','Subscriptions'] as const):(['Search','History','Subscriptions','Feed','Playlists','Watch Later'] as const)).map(t=><button key={t} className="yt-button yt-pill" aria-pressed={tab===t} onClick={()=>setTab(t)}>{t}</button>)}</nav>}
+    {(tab==='Search'||!client)?<><form className="yt-search" onSubmit={e=>{e.preventDefault();setQuery(draft.trim().slice(0,200));setAttempt(n=>n+1);}}><label><Search size={20}/><input aria-label="Search YouTube videos" value={draft} maxLength={200} onChange={e=>setDraft(e.target.value)} placeholder="Search YouTube videos"/></label><button className="yt-button yt-pill" type="submit" disabled={!client||!draft.trim()}>Search</button></form>
+    <DirectfinSearch key={JSON.stringify([query,attempt])} client={client} query={query} onConfigure={kids?undefined:onConfigure}/></>:kids?(activeProfile&&activeProfile.allowKidsYoutube===true?<KidsLibrary key={tab} account={auth?.userId} profile={activeProfile.id} client={client} tab={tab}/>:null):<DirectfinLibrary key={tab} client={client} tab={tab}/>}
   </section>;
 }
 export function DirectfinSearch({client,query,onConfigure,onRemember}:{client:DirectfinYoutubeTransport|null;query:string;onConfigure?:()=>void;onRemember?:(query:string)=>void}) {
@@ -133,4 +141,29 @@ function DirectfinLibrary({client,tab}:{client:DirectfinYoutubeTransport;tab:Lib
     {selected&&<DirectfinDetails key={selected.id} client={client} video={selected} onClose={()=>{setSelected(null);refresh(n=>n+1);}} onPlay={()=>{setPlaying(selected);setSelected(null);}}/>}
     {playing&&<DirectfinPlayer key={playing.id} client={client} video={playing} onClose={()=>{setPlaying(null);refresh(n=>n+1);}}/>}
   </div>;
+}
+
+function KidsLibrary({account,profile,client,tab}:{account?:string;profile:string;client:DirectfinYoutubeTransport;tab:LibraryTab}){
+  const {key,library}=useDirectfinKids(account,profile);
+  const [playing,setPlaying]=useState<DirectfinSearchVideo|null>(null),[selected,setSelected]=useState<DirectfinSearchVideo|null>(null),[error,setError]=useState('');
+  function edit(change:Parameters<typeof editKidsLibrary>[1]){try{editKidsLibrary(key,change);setError('');}catch{setError('Could not save the local library.');}}
+  return <><p className="yt-status">Only on this browser and kids profile. Not synchronized.</p>{error&&<p role="alert">{error}</p>}
+    {tab==='History'&&<><div className="yt-actions"><h2>History</h2><button className="yt-button yt-pill" disabled={!library.history.length} onClick={()=>{if(window.confirm('Clear history for this kids profile on this browser?'))edit(lib=>({...lib,history:[]}));}}>Clear history</button></div>
+    {!library.history.length&&<p>No videos watched on this browser yet.</p>}
+    <div className="yt-grid">{library.history.map(video=><article className="yt-card" key={video.id}><button className="yt-card-play" onClick={()=>setPlaying(video)}><DirectfinThumbnail client={client} id={video.id}/><strong>{video.title}</strong><small className="yt-author">{video.author}</small>{video.position>=5&&<small>Resume: {Math.floor(video.position/60)}:{String(Math.floor(video.position%60)).padStart(2,'0')}</small>}</button><div className="yt-actions"><button className="yt-button yt-pill" onClick={()=>setSelected(video)}>Details</button><button className="yt-button yt-pill" onClick={()=>edit(lib=>({...lib,history:lib.history.filter(v=>v.id!==video.id)}))}>Remove</button></div></article>)}</div></>}
+    {tab==='Subscriptions'&&<><h2>Subscriptions</h2>{!library.subscriptions.length&&<p>Open video Details to subscribe to a channel.</p>}{library.subscriptions.map(s=><div className="yt-actions" key={s.id}><strong>{s.title}</strong><button className="yt-button yt-pill" onClick={()=>edit(lib=>setKidsSubscription(lib,s.id,s.title,false))}>Unsubscribe</button></div>)}</>}
+    {selected&&<DirectfinDetails key={selected.id} client={client} video={selected} onClose={()=>setSelected(null)} onPlay={()=>{setSelected(null);setPlaying(selected);}}/>}
+    {playing&&<DirectfinPlayer key={playing.id} client={client} video={playing} onClose={()=>setPlaying(null)}/>}
+  </>;
+}
+
+function KidsPlaybackSettings({account,profile,owner,onClose}:{account?:string;profile:string;owner?:string;onClose:()=>void}) {
+  const [draft,setDraft]=useState(()=>readKidsDirectfinPlayerDefaults(account,profile,owner)),[error,setError]=useState('');
+  return <form className="yt-config" onSubmit={e=>{e.preventDefault();try{saveKidsDirectfinPlayerDefaults(account,profile,draft);onClose();}catch{setError('Could not save playback settings.');}}}>
+    <h2>Playback settings</h2><p>Defaults for this kids profile on this browser. SponsorBlock policy is inherited from an adult.</p>
+    <label>Preferred quality<select className="yt-button" value={draft.height??'auto'} onChange={e=>setDraft(v=>({...v,height:e.target.value==='auto'?null:Number(e.target.value)}))}><option value="auto">Auto</option>{[2160,1440,1080,720,480,360,240,144].map(q=><option key={q} value={q}>{q}p</option>)}</select></label>
+    <label>Preferred codec<select className="yt-button" value={draft.codec} onChange={e=>setDraft(v=>({...v,codec:e.target.value as DirectfinPlayerDefaults['codec']}))}>{['auto','H.264','VP9','AV1'].map(c=><option key={c} value={c}>{c}</option>)}</select></label>
+    <label>Preferred caption language (optional language code, e.g. en)<input value={draft.caption} maxLength={48} pattern="[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*" onChange={e=>setDraft(v=>({...v,caption:e.target.value}))}/></label>
+    {error&&<p role="alert">{error}</p>}<div className="yt-actions"><button className="yt-button yt-pill" type="submit">Save</button><button className="yt-button yt-pill" type="button" onClick={onClose}>Cancel</button></div>
+  </form>;
 }

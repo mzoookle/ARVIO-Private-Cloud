@@ -28,6 +28,16 @@ export function readDirectfinPlayerDefaults(account:string|undefined,owner:strin
 export function saveDirectfinPlayerDefaults(account:string|undefined,owner:string|undefined,kids:boolean,defaults:DirectfinPlayerDefaults){
   if(!owner||kids)throw Error('Adult profile required');localStorage.setItem(preferenceKey(account,owner),JSON.stringify(parseDirectfinPlayerDefaults(JSON.stringify(defaults))));
 }
+// Child settings use a separate key. SponsorBlock policy stays inherited.
+function kidsPreferenceKey(account:string|undefined,profile:string){return 'arvio.web.directfin.kids.player.v1:'+JSON.stringify([account??null,profile]);}
+export function readKidsDirectfinPlayerDefaults(account:string|undefined,profile:string,owner:string|undefined):DirectfinPlayerDefaults {
+  const inherited=readDirectfinPlayerDefaults(account,owner);
+  try{const raw=localStorage.getItem(kidsPreferenceKey(account,profile));return raw?{...parseDirectfinPlayerDefaults(raw),autoSkip:inherited.autoSkip}:inherited;}catch{return inherited;}
+}
+export function saveKidsDirectfinPlayerDefaults(account:string|undefined,profile:string,defaults:DirectfinPlayerDefaults){
+  if(!profile)throw Error('Child profile required');const {height,codec,caption}=parseDirectfinPlayerDefaults(JSON.stringify(defaults));
+  localStorage.setItem(kidsPreferenceKey(account,profile),JSON.stringify({height,codec,caption}));
+}
 /** Only select from representations already filtered by dash.js/browser. */
 export function preferredDirectfinQuality(defaults:DirectfinPlayerDefaults,rows:YoutubeQuality[]):YoutubeQuality|undefined {
   if(defaults.height===null&&defaults.codec==='auto')return undefined;
