@@ -14,9 +14,9 @@ function checkAccount(accountId: string) {
 function announce() { window.dispatchEvent(new Event(change)); }
 /** Fresh, serialized account mutation; checkpoint writes never depend on a mounted React hook. */
 export async function saveYoutubeCheckpoint(accountId: string | undefined, profileId: string, video: YoutubeVideo,
-    checkpoint: YoutubeCheckpoint, first: boolean, localOnly = false): Promise<boolean> {
+    checkpoint: YoutubeCheckpoint, first: boolean): Promise<boolean> {
   try {
-    if (accountId && !localOnly) {
+    if (accountId) {
       checkAccount(accountId);
       await mutateCloudPayload(authClient, root => {
         checkAccount(accountId);
@@ -27,7 +27,7 @@ export async function saveYoutubeCheckpoint(accountId: string | undefined, profi
       });
       checkAccount(accountId);
     } else {
-      const key = libraryStorageKey(accountId,profileId,localOnly);
+      const key = libraryStorageKey(profileId);
       const raw = window.localStorage.getItem(key);
       const root = raw ? record(JSON.parse(raw)) : {};
       const before = readLibrary(root, profileId);
@@ -40,6 +40,18 @@ export async function saveYoutubeCheckpoint(accountId: string | undefined, profi
     announce();
     return true;
   } catch { return false; }
+}
+/** Read the same profile history used by standalone Invidious and Android. */
+export async function readYoutubePlaybackLibrary(accountId:string|undefined,profileId:string):Promise<YoutubeLibrary> {
+  if(accountId) {
+    checkAccount(accountId);
+    const root=await pullRawPayload(authClient);
+    checkAccount(accountId);
+    requireYoutubeProfileNotDeleted(root,profileId);
+    return readLibrary(root,profileId);
+  }
+  const raw=window.localStorage.getItem(libraryStorageKey(profileId));
+  return readLibrary(raw?record(JSON.parse(raw)):{},profileId);
 }
 export function useSyncedYoutubeOrigin(accountId: string | undefined) {
   const local = useYoutubeOrigin();
@@ -82,12 +94,12 @@ export async function saveSyncedYoutubeOrigin(accountId:string|undefined,value:s
 // Local-only library is scoped to the guest profile. Signed-in users operate on a fresh cloud
 // snapshot, never on another account's local data. Failed writes are surfaced instead of silently
 // claiming success. This intentionally requires Cloud connectivity for signed-in library edits.
-function libraryStorageKey(accountId:string|undefined,profileId:string,localOnly:boolean){
-  return localOnly?'arvio.web.youtube.kids.library.v1:'+JSON.stringify([accountId??null,profileId]):`arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
+function libraryStorageKey(profileId:string){
+  return `arvio.web.youtube.library:${encodeURIComponent(profileId)}`;
 }
-export function useYoutubeLibrary(accountId:string|undefined,profileId:string,localOnly=false) {
-  const cloudAccount=localOnly?undefined:accountId;
-  const key=libraryStorageKey(accountId,profileId,localOnly);
+export function useYoutubeLibrary(accountId:string|undefined,profileId:string) {
+  const cloudAccount=accountId;
+  const key=libraryStorageKey(profileId);
   const [library,setLibrary]=useState<YoutubeLibrary>(emptyLibrary);
   const [ready,setReady]=useState(false);
   const [error,setError]=useState("");
@@ -131,6 +143,7 @@ export function useYoutubeLibrary(accountId:string|undefined,profileId:string,lo
         });
         checkAccount(cloudAccount);
         const root=await pullRawPayload(authClient);
+        checkAccount(cloudAccount);
         if(generation.current===id) adopt(readLibrary(root,profileId));
         announce();
       } else {
@@ -139,6 +152,7 @@ export function useYoutubeLibrary(accountId:string|undefined,profileId:string,lo
         writeField(root,profileId,field,next);
         window.localStorage.setItem(key,JSON.stringify(root));
         if(generation.current===id) adopt(next);
+        announce();
       }
       if(generation.current===id) {setReady(true);setError("");}
     } catch {if(generation.current===id) setError("YouTube library change could not be saved. Please retry.");}

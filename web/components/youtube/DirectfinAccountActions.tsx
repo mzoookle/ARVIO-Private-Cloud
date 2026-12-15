@@ -2,8 +2,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {useAppPick} from '@/lib/store';
 import {directfinDiagnosticMessage,type DirectfinSearchVideo,type DirectfinYoutubeTransport} from '@/lib/youtube/directfinTransport';
-import {useDirectfinKids,editKidsLibrary} from '@/lib/youtube/useDirectfinKids';
-import {setKidsSubscription} from '@/lib/youtube/directfinKids';
+import {useYoutubeLibrary} from '@/lib/youtube/sync';
 import {accountPlaylists,accountSubscriptions,accountVideos,accountRecord,remoteChannelId,type AccountPlaylist} from '@/lib/youtube/directfinAccount';
 
 /** The caller's profile/connection key unmounts this panel on identity change. */
@@ -49,9 +48,9 @@ function AdultActions({client,video}:{client:DirectfinYoutubeTransport;video:Dir
 }
 
 function KidsActions({account,profile,client,video}:{account?:string;profile:string;client:DirectfinYoutubeTransport;video:DirectfinSearchVideo}) {
-  const {key,library}=useDirectfinKids(account,profile);
-  const [channel,setChannel]=useState(''),[title,setTitle]=useState(''),[error,setError]=useState('');
+  const {library,ready,busy,error,edit}=useYoutubeLibrary(account,profile);
+  const [channel,setChannel]=useState(''),[title,setTitle]=useState('');
   useEffect(()=>{const c=new AbortController();setChannel('');void client.videoMetadata(video.id,c.signal).then(raw=>{const r=accountRecord(raw);if(!c.signal.aborted&&r.videoId===video.id&&remoteChannelId(r.authorId)){setChannel(r.authorId);setTitle(typeof r.author==='string'?r.author:video.author);}},()=>{});return()=>c.abort();},[client,video.id,video.author]);
   const subscribed=library.subscriptions.some(s=>s.id===channel);
-  return <div className="yt-actions"><button className="yt-button yt-pill" disabled={!channel} onClick={()=>{try{editKidsLibrary(key,lib=>setKidsSubscription(lib,channel,title,!subscribed));setError('');}catch{setError('Could not save local subscription.');}}}>{subscribed?'Unsubscribe':'Subscribe'} (this browser)</button>{error&&<span role="alert">{error}</span>}</div>;
+  return <div className="yt-actions"><button className="yt-button yt-pill" disabled={!ready||busy||!channel||(!subscribed&&library.subscriptions.length>=200)} onClick={()=>void edit('subscriptions',lib=>({...lib,subscriptions:subscribed?lib.subscriptions.filter(s=>s.id!==channel):lib.subscriptions.some(s=>s.id===channel)||lib.subscriptions.length>=200?lib.subscriptions:[...lib.subscriptions,{id:channel,name:title.slice(0,200)}]}))}>{subscribed?'Unsubscribe':'Subscribe'}</button>{error&&<span role="alert">{error}</span>}</div>;
 }

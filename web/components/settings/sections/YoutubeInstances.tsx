@@ -71,7 +71,7 @@ function DirectfinEditor({accountId,profile,savedOrigin,saved,onSaved}:{accountI
       <input className="st-input" aria-label="Directfin API URL" type="url" required value={origin} disabled={busy} onChange={e=>setOrigin(e.target.value)} placeholder="https://directfin.example.net"/>
       <input className="st-input" aria-label="Personal API key" placeholder={saved?'Personal API key (re-enter to retest)':'Personal API key'} type="password" autoComplete="new-password" spellCheck={false} required value={key} disabled={busy} onChange={e=>setKey(e.target.value)}/>
       <span className="st-row-hint">Credentials stay in this browser, not Private Cloud. Use a trusted browser; scripts on this origin can access local storage.</span>
-      <span className="st-row-hint">Directfin provides playback, captions and SponsorBlock. Adult account features require browser account access on the server. Kids use a local library.</span>
+      <span className="st-row-hint">Directfin provides playback, captions and SponsorBlock. Adult account features require browser account access on the server. Kids use their ARVIO profile library, synced through Cloud when signed in.</span>
       {message&&<span className="st-row-hint" role="status">{message}</span>}
       <div className="st-form-actions"><button type="submit" className="st-btn is-primary" disabled={busy||!key.trim()||!origin.trim()}>{busy?'Testing…':'Test connection and save'}</button><button type="button" className="st-btn" disabled={!saved&&!busy} onClick={disconnect}>Disconnect</button></div>
     </form>

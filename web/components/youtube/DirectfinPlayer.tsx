@@ -56,7 +56,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
   },[client,video.id]);
   const resume=useRef({time:0,play:true});
   const accountResume=useDirectfinProgress(client,video.id,!!activeProfile&&!kids,media,resume);
-  useDirectfinKidsProgress(accountId,profileId,video,kids,media,resume);
+  const kidsProgress=useDirectfinKidsProgress(accountId,profileId,video,kids,media,resume);
   const selectDash=useRef<(id:string)=>void>(()=>{});
   const [attempt,setAttempt]=useState(0),[formats,setFormats]=useState<DirectfinProgressiveFormat[]>([]),[index,setIndex]=useState(0),[loading,setLoading]=useState(true),[error,setError]=useState('');
   const [mode,setMode]=useState<PlaybackMode>('dash'),[dashAvailable,setDashAvailable]=useState(false),[dashQualities,setDashQualities]=useState<YoutubeQuality[]>([]),[dashQuality,setDashQuality]=useState('auto'),[status,setStatus]=useState(''),[notice,setNotice]=useState('');
@@ -69,7 +69,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
     const controller=new AbortController();
     setLoading(true);setFormats([]);setDashAvailable(false);setIndex(0);setError('');setNotice('');
     void client.videoMetadata(video.id,controller.signal).then(async value=>{
-      await accountResume.current;
+      await Promise.all([accountResume.current,kidsProgress.initial.current]);
       if(controller.signal.aborted)return;
       const probe=document.createElement('video');
       const supported=directfinProgressiveFormats(value,video.id,client.origin).filter(row=>probe.canPlayType(row.type)!=='');
@@ -204,7 +204,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
         <header className="yt-overlay-top"><h2>{video.title}</h2><span className="yt-player-resolution" aria-live="polite">{status}</span><button type="button" className="yt-player-icon" autoFocus aria-label="Close player" title="Close player" onClick={onClose}><X size={22}/></button></header>
         {loading&&<div className="yt-player-loading" role="status">Loading playback…</div>}
         {playing&&<div className="yt-overlay-bottom"><YoutubeSponsorTimeline mediaRef={media} policy={sponsor.policy} videoId={video.id} tracker={tracker} auto={autoSkip} onAuto={setAutoSkip} showAutoToggle={false} loadSegments={loadSegments} live={false} menuOpen={menuOpen} settings={settings} onNotice={reveal} actions={<><button type="button" className="yt-player-icon" aria-label="Playback settings" aria-expanded={menuOpen} onClick={()=>setMenuOpen(v=>!v)}><Settings size={20}/></button>{typeof document!=='undefined'&&document.fullscreenEnabled&&<button type="button" className="yt-player-icon" aria-label={fullscreen?'Exit fullscreen':'Fullscreen'} onClick={toggleFullscreen}>{fullscreen?<Minimize size={20}/>:<Maximize size={20}/>}</button>}</>}/>
-          {captionNotice&&<p className="yt-player-message" role="status">{captionNotice}</p>}{sponsor.error&&<p className="yt-player-message" role="status">{sponsor.error}</p>}{notice&&<p className="yt-player-message" role="status">{notice}</p>}
+          {captionNotice&&<p className="yt-player-message" role="status">{captionNotice}</p>}{sponsor.error&&<p className="yt-player-message" role="status">{sponsor.error}</p>}{kidsProgress.error&&<p className="yt-player-message" role="status">{kidsProgress.error}</p>}{notice&&<p className="yt-player-message" role="status">{notice}</p>}
         </div>}
       </div>
       <DirectfinAccountActions client={client} video={video}/>
