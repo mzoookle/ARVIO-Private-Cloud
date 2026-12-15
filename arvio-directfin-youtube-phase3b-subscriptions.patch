@@ -1,0 +1,368 @@
+diff --git a/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeConnection.kt b/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeConnection.kt
+--- a/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeConnection.kt
++++ b/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeConnection.kt
+@@ -51,6 +51,24 @@
+         }
+     }
+ 
++    internal fun subscriptionRequest(method: String, channelId: String?, feed: Boolean, sid: String): Request {
++        require(validDirectfinHistorySid(sid))
++        require(if (feed) method == "GET" && channelId == null else when (method) {
++            "GET" -> channelId == null
++            "POST", "DELETE" -> channelId != null && youtubeChannelId.matches(channelId) && !directfinLocalChannel(channelId)
++            else -> false
++        })
++        val builder = base.newBuilder().addPathSegments(if (feed) "api/v1/auth/feed" else "api/v1/auth/subscriptions")
++        channelId?.let { builder.addPathSegment(it) }
++        if (feed) builder.addQueryParameter("page", "1").addQueryParameter("max_results", "200")
++        val req = request(builder.build(), "application/json").newBuilder().header("Cookie", "SID=$sid")
++        return when (method) {
++            "POST" -> req.post(okhttp3.FormBody.Builder().build()).build()
++            "DELETE" -> req.delete().build()
++            else -> req.get().build()
++        }
++    }
++
+     internal fun progressRequest(method: String, videoId: String, sid: String,
+                                  body: okhttp3.RequestBody? = null): Request {
+         require(validDirectfinHistorySid(sid))
+diff --git a/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeHistory.kt b/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeHistory.kt
+--- a/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeHistory.kt
++++ b/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeHistory.kt
+@@ -120,6 +120,45 @@
+         for (id in snapshot) request("DELETE", id)
+     }
+ 
++    // Account subscriptions share the existing origin-bound SID and mutex.
++    private suspend fun <T> subscriptionRequest(method: String, channelId: String? = null,
++                                                feed: Boolean = false, read: (Response) -> T): T {
++        repeat(2) { attempt ->
++            val token = sid ?: login().also { sid = it }
++            try {
++                return execute(connection.subscriptionRequest(method, channelId, feed, token)) { response ->
++                    if (response.code != (if (method == "GET") 200 else 204))
++                        throw DirectfinConnectionHttpException(response.code)
++                    read(response)
++                }
++            } catch (e: DirectfinConnectionHttpException) {
++                if (e.status != 401 || attempt != 0) throw e
++                sid = null
++            }
++        }
++        throw IOException("Directfin subscription session unavailable")
++    }
++
++    private fun subscriptionBody(response: Response): String {
++        val source = response.body?.source() ?: throw IOException("Missing Directfin subscription response")
++        if (source.request(2L * 1024 * 1024 + 1)) throw IOException("Directfin subscription response too large")
++        return source.readUtf8()
++    }
++
++    suspend fun subscriptions(): List<YoutubeChannel> = lock.withLock {
++        subscriptionRequest("GET") { parseDirectfinSubscriptions(subscriptionBody(it)) }
++    }
++
++    suspend fun setSubscribed(id: String, subscribed: Boolean) = lock.withLock {
++        subscriptionRequest(if (subscribed) "POST" else "DELETE", id) { Unit }
++    }
++
++    suspend fun subscriptionFeed(): DirectfinSubscriptionFeed = lock.withLock {
++        subscriptionRequest("GET", feed = true) {
++            parseDirectfinSubscriptionFeed(subscriptionBody(it), it.header("X-Directfin-Feed-Partial") == "true")
++        }
++    }
++
+     // Same per-credential SID and serialized mutation path as the legacy history API.
+     private suspend fun progressRequest(method: String, id: String,
+                                         body: okhttp3.RequestBody? = null): DirectfinProgress? {
+diff --git a/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeSubscriptions.kt b/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeSubscriptions.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/kotlin/com/arflix/tv/youtube/DirectfinYoutubeSubscriptions.kt
+@@ -0,0 +1,33 @@
++package com.arflix.tv.youtube
++
++import com.google.gson.JsonParser
++import java.io.IOException
++
++internal data class DirectfinSubscriptionFeed(val videos: List<YoutubeVideo>, val partial: Boolean)
++
++internal fun parseDirectfinSubscriptions(json: String): List<YoutubeChannel> {
++    val root = JsonParser.parseString(json)
++    if (!root.isJsonArray || root.asJsonArray.size() > 512) throw IOException("Invalid subscription list")
++    return root.asJsonArray.map { item ->
++        if (!item.isJsonObject) throw IOException("Invalid subscription")
++        val obj = item.asJsonObject
++        val id = obj.youtubeString("authorId")?.takeIf(youtubeChannelId::matches)
++            ?: throw IOException("Invalid subscription channel")
++        val name = obj.youtubeString("author")?.takeIf { it.isNotBlank() && it.length <= 256 }
++            ?: throw IOException("Invalid subscription name")
++        YoutubeChannel(id, name)
++    }.filterNot { directfinLocalChannel(it.id) }.distinctBy { it.id }
++}
++
++internal fun parseDirectfinSubscriptionFeed(json: String, partial: Boolean): DirectfinSubscriptionFeed {
++    val root = JsonParser.parseString(json)
++    if (!root.isJsonObject) throw IOException("Invalid Directfin feed")
++    val rows = root.asJsonObject.youtubeArray("videos") ?: throw IOException("Missing feed videos")
++    if (rows.size() > 200) throw IOException("Directfin feed exceeds limit")
++    val videos = rows.map { item ->
++        if (!item.isJsonObject) throw IOException("Invalid feed video")
++        parseYoutubeVideo(item.asJsonObject) ?: throw IOException("Invalid feed video")
++    }.filterNot { directfinLocalVideo(it.id) || it.authorId?.let(::directfinLocalChannel) == true }
++        .distinctBy { it.id }
++    return DirectfinSubscriptionFeed(videos, partial)
++}
+diff --git a/app/src/main/res/values/directfin_youtube_subscriptions_strings.xml b/app/src/main/res/values/directfin_youtube_subscriptions_strings.xml
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/res/values/directfin_youtube_subscriptions_strings.xml
+@@ -0,0 +1,8 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="directfin_subscriptions_source">Subscriptions and latest uploads from Directfin</string>
++    <string name="directfin_subscriptions_failed">Could not load Directfin subscriptions. Refresh to retry.</string>
++    <string name="directfin_subscription_write_failed">Directfin subscription request failed. Refresh to check current subscriptions.</string>
++    <string name="directfin_feed_failed">Directfin latest uploads unavailable. Refresh to retry.</string>
++    <string name="directfin_feed_partial">Some channels could not be refreshed. Latest uploads may be incomplete.</string>
++</resources>
+diff --git a/app/src/test/kotlin/com/arflix/tv/youtube/DirectfinYoutubeSubscriptionsTest.kt b/app/src/test/kotlin/com/arflix/tv/youtube/DirectfinYoutubeSubscriptionsTest.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/test/kotlin/com/arflix/tv/youtube/DirectfinYoutubeSubscriptionsTest.kt
+@@ -0,0 +1,44 @@
++package com.arflix.tv.youtube
++
++import org.junit.Assert.*
++import org.junit.Test
++
++class DirectfinYoutubeSubscriptionsTest {
++    @Test fun accountRequestsStayOnOriginAndRejectLocalArtists() {
++        val key = "dfiv." + "a".repeat(32) + "." + "b".repeat(64)
++        val connection = DirectfinYoutubeConnection("https://youtube.example.net", key)
++        val id = "UC" + "a".repeat(22)
++        val local = "UCdf" + "b".repeat(19) + "B"
++        val request = connection.subscriptionRequest("POST", id, false, "sid")
++        assertEquals("https://youtube.example.net/api/v1/auth/subscriptions/$id", request.url.toString())
++        assertEquals(key, request.header("X-Directfin-API-Key"))
++        assertEquals("SID=sid", request.header("Cookie"))
++        assertEquals(0L, request.body!!.contentLength())
++        val feed = connection.subscriptionRequest("GET", null, true, "sid")
++        assertEquals("/api/v1/auth/feed", feed.url.encodedPath)
++        assertEquals("200", feed.url.queryParameter("max_results"))
++        assertNull(feed.body)
++        assertTrue(runCatching { connection.subscriptionRequest("DELETE", local, false, "sid") }.isFailure)
++        assertTrue(runCatching { connection.subscriptionRequest("DELETE", null, false, "sid") }.isFailure)
++        assertTrue(runCatching { connection.subscriptionRequest("GET", null, true, "sid; x=1") }.isFailure)
++        assertNull(InvidiousYoutubeProvider(connection).accountHistory)
++    }
++    @Test fun filtersLocalArtistsAndDeduplicates() {
++        val id = "UC" + "a".repeat(22)
++        val local = "UCdf" + "b".repeat(19) + "B"
++        val rows = parseDirectfinSubscriptions("""[{"authorId":"$id","author":"Channel"},{"authorId":"$local","author":"Music"},{"authorId":"$id","author":"Channel"}]""")
++        assertEquals(listOf(YoutubeChannel(id, "Channel")), rows)
++    }
++    @Test fun feedKeepsPartialFlagAndFiltersLocalTracks() {
++        val id = "UC" + "a".repeat(22)
++        val rows = parseDirectfinSubscriptionFeed("""{"videos":[{"videoId":"abcdefghijk","title":"Remote","authorId":"$id"},{"videoId":"df12345678B","title":"Local"},{"videoId":"abcdefghijk","title":"Duplicate"}],"notifications":[]}""", true)
++        assertTrue(rows.partial)
++        assertEquals(listOf("abcdefghijk"), rows.videos.map { it.id })
++    }
++    @Test fun rejectsMalformedListsAndFeed() {
++        assertTrue(runCatching { parseDirectfinSubscriptions("{}") }.isFailure)
++        assertTrue(runCatching { parseDirectfinSubscriptions("""[{"authorId":"bad","author":"Channel"}]""") }.isFailure)
++        assertTrue(runCatching { parseDirectfinSubscriptionFeed("{}", false) }.isFailure)
++        assertTrue(parseDirectfinSubscriptionFeed("""{"videos":[]}""", false).videos.isEmpty())
++    }
++}
+diff --git a/docs/directfin-youtube-subscriptions-android.md b/docs/directfin-youtube-subscriptions-android.md
+new file mode 100644
+--- /dev/null
++++ b/docs/directfin-youtube-subscriptions-android.md
+@@ -0,0 +1,3 @@
++# Phase 3b: Directfin subscriptions and latest uploads
++
++Adult Directfin profiles use their own account history client, including the existing SID, for GET /api/v1/auth/subscriptions, POST/DELETE /api/v1/auth/subscriptions/{channelId}, and GET /api/v1/auth/feed?page=1&max_results=200. No credentials are added to URLs; no server changes are required. Local artists and tracks are filtered, never modified. The server feed is bounded to the newest 200 entries in this increment and partial results are labeled. Manual refresh reloads subscriptions and feed. Local ARVIO subscriptions are preserved, not merged or migrated, and continue to serve standalone Invidious and kids profiles. History, resume and playlists retain their previous routing. An account error never falls back to local subscriptions. Test multiple adults, kids, Videre, Web, partial feeds, revocation, and mobile/TV navigation.
+diff --git a/app/src/main/kotlin/com/arflix/tv/ui/screens/youtube/YoutubeScreen.kt b/app/src/main/kotlin/com/arflix/tv/ui/screens/youtube/YoutubeScreen.kt
+--- a/app/src/main/kotlin/com/arflix/tv/ui/screens/youtube/YoutubeScreen.kt
++++ b/app/src/main/kotlin/com/arflix/tv/ui/screens/youtube/YoutubeScreen.kt
+@@ -151,21 +151,72 @@
+             finally { remoteHistoryBusy = false; remoteHistoryRequest++ }
+         }
+     }
+-    val subscriptions = library?.subscriptions.orEmpty()
++    // Only adult own-account providers have accountHistory. Never fall back to local data on an account error.
++    val remoteAccount = remoteHistory
++    var remoteSubscriptions by remember(remoteAccount) { mutableStateOf(emptyList<YoutubeChannel>()) }
++    var subscriptionsReady by remember(remoteAccount) { mutableStateOf(false) }
++    var subscriptionsLoading by remember(remoteAccount) { mutableStateOf(false) }
++    var subscriptionsError by remember(remoteAccount) { mutableStateOf(false) }
++    var subscriptionWriteError by remember(remoteAccount) { mutableStateOf(false) }
++    var subscriptionBusy by remember(remoteAccount) { mutableStateOf(false) }
++    var subscriptionRequest by remember(remoteAccount) { mutableIntStateOf(0) }
++    val subscriptions = if (remoteAccount != null) remoteSubscriptions else library?.subscriptions.orEmpty()
++    val canChangeSubscriptions = if (remoteAccount != null)
++        subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy else library != null
++    fun setSubscription(entry: YoutubeChannel, subscribed: Boolean) {
++        if (!canChangeSubscriptions || !youtubeChannelId.matches(entry.id)) return
++        if (remoteAccount == null) {
++            mutate { current -> if (current.subscriptions.any { it.id == entry.id } != subscribed) current.toggleSubscription(entry) else current }
++            return
++        }
++        if (directfinLocalChannel(entry.id)) return
++        subscriptionBusy = true; subscriptionWriteError = false
++        scope.launch {
++            try { remoteAccount.setSubscribed(entry.id, subscribed) }
++            catch (e: CancellationException) { throw e }
++            catch (_: Exception) { subscriptionWriteError = true }
++            finally {
++                subscriptionsReady = false
++                subscriptionBusy = false
++                subscriptionRequest++
++            }
++        }
++    }
++    LaunchedEffect(remoteAccount, section, detailVideo, subscriptionRequest, subscriptionBusy) {
++        val account = remoteAccount ?: return@LaunchedEffect
++        if (subscriptionBusy || (detailVideo == null && section !in setOf(YoutubeSection.FEED, YoutubeSection.SUBSCRIPTIONS, YoutubeSection.CHANNEL))) return@LaunchedEffect
++        subscriptionsLoading = true; subscriptionsError = false
++        try {
++            remoteSubscriptions = account.subscriptions()
++            subscriptionsReady = true
++        } catch (e: CancellationException) { throw e }
++        catch (_: Exception) { subscriptionsError = true; subscriptionsReady = false; remoteSubscriptions = emptyList() }
++        finally { subscriptionsLoading = false }
++    }
+     var feed by remember(provider, subscriptions) { mutableStateOf(YoutubeFeed()) }
+     var feedLoading by remember(provider, subscriptions) { mutableStateOf(false) }
+     var feedLoaded by remember(provider, subscriptions) { mutableStateOf(false) }
+     var feedLoadedAt by remember(provider, subscriptions) { mutableLongStateOf(0L) }
+-    var feedRequest by remember { mutableIntStateOf(0) }
+-    LaunchedEffect(provider, subscriptions, section, feedRequest) {
++    var feedRequest by remember(provider) { mutableIntStateOf(0) }
++    var remoteFeedPartial by remember(provider, subscriptions) { mutableStateOf(false) }
++    var remoteFeedError by remember(provider, subscriptions) { mutableStateOf(false) }
++    LaunchedEffect(provider, subscriptions, section, feedRequest, subscriptionsReady, subscriptionBusy, subscriptionsLoading) {
+         if (section != YoutubeSection.FEED || provider == null) return@LaunchedEffect
+-        if (feedLoaded && android.os.SystemClock.elapsedRealtime() - feedLoadedAt < 90_000L) return@LaunchedEffect
+-        feedLoading = true
++        if (remoteAccount != null && (!subscriptionsReady || subscriptionBusy || subscriptionsLoading)) return@LaunchedEffect
++        if (remoteAccount == null && feedLoaded && android.os.SystemClock.elapsedRealtime() - feedLoadedAt < 90_000L) return@LaunchedEffect
++        feedLoading = true; remoteFeedError = false
+         try {
+-            loadYoutubeFeed(subscriptions, { provider.channelVideos(it) }) { feed = it }
++            if (remoteAccount != null) {
++                val result = remoteAccount.subscriptionFeed()
++                val allowed = subscriptions.map { it.id }.toSet()
++                feed = YoutubeFeed(result.videos.filter { it.authorId in allowed })
++                remoteFeedPartial = result.partial
++            } else loadYoutubeFeed(subscriptions, { provider.channelVideos(it) }) { feed = it }
+             feedLoadedAt = android.os.SystemClock.elapsedRealtime()
+             feedLoaded = true
+-        } finally { feedLoading = false }
++        } catch (e: CancellationException) { throw e }
++        catch (_: Exception) { remoteFeedError = true; feed = YoutubeFeed(); remoteFeedPartial = false; feedLoaded = false }
++        finally { feedLoading = false }
+     }
+     LaunchedEffect(provider, section, channel, channelRequest) {
+         val active = channel ?: return@LaunchedEffect
+@@ -310,7 +361,26 @@
++            if (remoteAccount != null && section in setOf(YoutubeSection.FEED, YoutubeSection.SUBSCRIPTIONS, YoutubeSection.CHANNEL)) item(span = { GridItemSpan(maxLineSpan) }) {
++                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                    Text(stringResource(R.string.directfin_subscriptions_source), color = Color.LightGray)
++                    if (subscriptionsLoading || subscriptionBusy) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
++                    if (subscriptionsError) Text(stringResource(R.string.directfin_subscriptions_failed), color = MaterialTheme.colorScheme.error)
++                    if (subscriptionWriteError) Text(stringResource(R.string.directfin_subscription_write_failed), color = MaterialTheme.colorScheme.error)
++                    YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !subscriptionsLoading && !subscriptionBusy && !feedLoading) {
++                        feedLoaded = false; subscriptionWriteError = false; subscriptionRequest++; feedRequest++
++                    }
++                }
++            }
+             if (section == YoutubeSection.FEED) item(span = { GridItemSpan(maxLineSpan) }) {
+                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                     Text(stringResource(R.string.invidious_subscription_feed), color = Color.White, style = MaterialTheme.typography.titleLarge)
+-                    if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
++                    if (remoteAccount != null) {
++                        if (feedLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
++                        if (remoteFeedError) Text(stringResource(R.string.directfin_feed_failed), color = MaterialTheme.colorScheme.error)
++                        if (remoteFeedPartial) Text(stringResource(R.string.directfin_feed_partial), color = Color.LightGray)
++                        if (subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy) {
++                            if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
++                            else if (feedLoaded && feed.videos.isEmpty() && !remoteFeedPartial) Text(stringResource(R.string.youtube_no_results), color = Color.LightGray)
++                        }
++                    } else if (subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
+                     else {
+                         YoutubeButton(stringResource(R.string.invidious_feed_refresh), accent, enabled = !feedLoading && provider != null) {
+                             provider?.clearMetadataCache(); feedLoaded = false; feedRequest++
+@@ -324,15 +394,15 @@
+                     }
+                 }
+             }
+-            if (section == YoutubeSection.SUBSCRIPTIONS && local != null) {
++            if (section == YoutubeSection.SUBSCRIPTIONS && (local != null || remoteAccount != null)) {
+                 item(span = { GridItemSpan(maxLineSpan) }) {
+                     Text(stringResource(R.string.invidious_subscriptions), color = Color.White, style = MaterialTheme.typography.titleLarge)
+-                    if (local.subscriptions.isEmpty()) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
++                    if (subscriptions.isEmpty() && (remoteAccount == null || (subscriptionsReady && !subscriptionsLoading && !subscriptionsError && !subscriptionBusy))) Text(stringResource(R.string.invidious_subscriptions_empty), color = Color.LightGray)
+                 }
+-                items(local.subscriptions, key = { "channel-${it.id}" }) { entry ->
++                items(subscriptions, key = { "channel-${it.id}" }) { entry ->
+                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                         YoutubeButton(entry.name.ifBlank { entry.id }, accent) { showChannel(entry) }
+-                        YoutubeButton(stringResource(R.string.invidious_unsubscribe), accent) { mutate { it.toggleSubscription(entry) } }
++                        YoutubeButton(stringResource(R.string.invidious_unsubscribe), accent, enabled = canChangeSubscriptions) { setSubscription(entry, false) }
+                     }
+                 }
+             }
+@@ -357,7 +427,7 @@
+                     Text(channel?.name.orEmpty(), color = Color.White, style = MaterialTheme.typography.titleLarge)
+                     channel?.let { entry ->
+-                        val subscribed = local?.subscriptions?.any { it.id == entry.id } == true
++                        val subscribed = subscriptions.any { it.id == entry.id }
+                         YoutubeButton(stringResource(if (subscribed) R.string.invidious_unsubscribe else R.string.invidious_subscribe), accent,
+-                            enabled = local != null && (subscribed || local.subscriptions.size < 200)) { mutate { it.toggleSubscription(entry) } }
++                            enabled = canChangeSubscriptions && (remoteAccount != null || subscribed || subscriptions.size < 200)) { setSubscription(entry, !subscribed) }
+                     }
+                     if (channelLoading) CircularProgressIndicator(color = accent, modifier = Modifier.size(28.dp))
+@@ -390,4 +460,4 @@
+                 YoutubeSection.SEARCH -> if (!loading && error == null) videos else emptyList()
+-                YoutubeSection.FEED -> feed.videos
++                YoutubeSection.FEED -> if (remoteAccount != null && (!subscriptionsReady || subscriptionsLoading || subscriptionBusy || subscriptionsError)) emptyList() else feed.videos
+                 YoutubeSection.CHANNEL -> channelVideos
+                 YoutubeSection.HISTORY -> displayedHistory
+@@ -440,6 +510,9 @@
+     detailVideo?.let { video ->
+         if (provider != null) YoutubeDetailsDialog(provider, video, library, accent, touch,
+             onClose = { detailVideo = null }, onPlay = { detailVideo = null; selectedVideo = it },
+-            onChannel = { detailVideo = null; showChannel(it) }, onChange = ::mutate)
++            onChannel = { detailVideo = null; showChannel(it) }, onChange = ::mutate,
++            subscriptions = subscriptions, subscriptionEnabled = canChangeSubscriptions,
++            remoteSubscriptions = remoteAccount != null, subscriptionError = subscriptionsError || subscriptionWriteError,
++            onSubscriptionRetry = { subscriptionWriteError = false; subscriptionRequest++ }, onSubscription = ::setSubscription)
+     }
+     if (creatingPlaylist) YoutubeCreatePlaylistDialog(touch, accent, library?.playlists.orEmpty().map { it.name },
+@@ -570,6 +643,9 @@
+ private fun YoutubeDetailsDialog(provider: YoutubeProvider, video: YoutubeVideo, library: YoutubeLibrary?, accent: Color, touch: Boolean,
+                                  onClose: () -> Unit, onPlay: (YoutubeVideo) -> Unit, onChannel: (YoutubeChannel) -> Unit,
+-                                 onChange: ((YoutubeLibrary) -> YoutubeLibrary) -> Unit) {
++                                 onChange: ((YoutubeLibrary) -> YoutubeLibrary) -> Unit,
++                                 subscriptions: List<YoutubeChannel>, subscriptionEnabled: Boolean,
++                                 remoteSubscriptions: Boolean, subscriptionError: Boolean, onSubscriptionRetry: () -> Unit,
++                                 onSubscription: (YoutubeChannel, Boolean) -> Unit) {
+     var details by remember(provider, video.id) { mutableStateOf<YoutubeDetails?>(null) }
+     var loading by remember(provider, video.id) { mutableStateOf(true) }
+     var failed by remember(provider, video.id) { mutableStateOf(false) }
+@@ -593,7 +669,11 @@
+                     if (channel != null) {
+                         YoutubeButton(stringResource(R.string.invidious_view_channel), accent) { onChannel(channel) }
+-                        val subscribed = library?.subscriptions?.any { it.id == channel.id } == true
++                        val subscribed = subscriptions.any { it.id == channel.id }
+                         YoutubeButton(stringResource(if (subscribed) R.string.invidious_unsubscribe else R.string.invidious_subscribe), accent,
+-                            enabled = library != null && (subscribed || library.subscriptions.size < 200)) { onChange { it.toggleSubscription(channel) } }
++                            enabled = subscriptionEnabled && (remoteSubscriptions || subscribed || subscriptions.size < 200)) { onSubscription(channel, !subscribed) }
++                        if (remoteSubscriptions && subscriptionError) {
++                            Text(stringResource(R.string.directfin_subscription_write_failed))
++                            YoutubeButton(stringResource(R.string.youtube_retry), accent, onClick = onSubscriptionRetry)
++                        }
+                     }
+                     val saved = library?.watchLater?.any { it.id == item.id } == true

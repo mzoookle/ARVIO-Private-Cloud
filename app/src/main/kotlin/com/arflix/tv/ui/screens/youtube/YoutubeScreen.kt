@@ -482,7 +482,9 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
     }
     selectedVideo?.let { video ->
         if (provider != null && currentProfile.canOpenYoutube && (library != null || libraryError)) {
-            val initialPosition = remember(video.id) { if (remoteHistory != null) 0L else library?.history?.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+            val localPosition = remember(video.id) { if (remoteHistory != null) 0L else library?.history?.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+            YoutubeResumeGate(remoteHistory, video, localPosition,
+                onClose = { selectedVideo = null }, onLocalCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) }) { initialPosition, checkpoint ->
             YoutubeNativePlayerDialog(
                 provider = provider,
                 video = video,
@@ -496,14 +498,9 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                 allowComments = !currentProfile.isKidsProfile,
                 sponsorCategories = if (currentProfile.isKidsProfile) inheritedSponsorCategories
                     else library?.sponsorCategories ?: defaultYoutubeSponsorCategories,
-                onCheckpoint = { resume, first ->
-                    if (remoteHistory == null) store.recordPlayback(video, resume, first)
-                    else if (first) remoteHistory.recordStarted(video.id) {
-                        remoteHistoryWriteError = true
-                        android.widget.Toast.makeText(context.applicationContext, R.string.directfin_history_write_failed, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                },
+                onCheckpoint = checkpoint,
             )
+            }
         }
     }
 }

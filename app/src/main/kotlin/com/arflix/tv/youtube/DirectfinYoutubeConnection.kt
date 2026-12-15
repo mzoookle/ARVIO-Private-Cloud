@@ -54,6 +54,21 @@ internal class DirectfinYoutubeConnection(rawOrigin: String, private val apiKey:
         }
     }
 
+    internal fun progressRequest(method: String, videoId: String, sid: String,
+                                 body: okhttp3.RequestBody? = null): Request {
+        require(validDirectfinHistorySid(sid))
+        require(youtubeVideoId.matches(videoId) && !directfinLocalVideo(videoId))
+        require(method in setOf("GET", "POST", "PUT") && (method == "PUT") == (body != null))
+        val url = base.newBuilder().addPathSegments("api/v1/auth/history")
+            .addPathSegment(videoId).addPathSegment("progress").build()
+        val req = request(url, "application/json").newBuilder().header("Cookie", "SID=$sid")
+        return when (method) {
+            "POST" -> req.post(okhttp3.FormBody.Builder().build()).build()
+            "PUT" -> req.put(requireNotNull(body)).build()
+            else -> req.get().build()
+        }
+    }
+
     // For the next UI increment: use a dedicated no-redirect image client and
     // account-isolated/no-disk-cache requests; never put the key into an image URL.
     fun thumbnailRequest(videoId: String): Request {

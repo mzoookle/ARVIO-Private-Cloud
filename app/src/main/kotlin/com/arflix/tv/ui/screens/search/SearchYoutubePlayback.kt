@@ -81,8 +81,9 @@ internal fun SearchYoutubePlayback(
             }
         }
     } else {
-        // Directfin currently stores IDs, not positions; never resume from another backend's library.
-        val initialPosition = remember(video.id) { if (remoteHistory != null) 0L else loaded.history.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+        val localPosition = remember(video.id) { if (remoteHistory != null) 0L else loaded.history.firstOrNull { it.id == video.id }?.resumeStartMs() ?: 0L }
+        com.arflix.tv.ui.screens.youtube.YoutubeResumeGate(remoteHistory, video, localPosition,
+            onClose = onClose, onLocalCheckpoint = { resume, first -> store.recordPlayback(video, resume, first) }) { initialPosition, checkpoint ->
         YoutubeNativePlayerDialog(
             provider = provider,
             video = video,
@@ -95,12 +96,8 @@ internal fun SearchYoutubePlayback(
             sponsorOrigin = sponsorOrigin,
             allowComments = allowComments,
             sponsorCategories = loaded.sponsorCategories ?: defaultYoutubeSponsorCategories,
-            onCheckpoint = { resume, first ->
-                if (remoteHistory == null) store.recordPlayback(video, resume, first)
-                else if (first) remoteHistory.recordStarted(video.id) {
-                    Toast.makeText(context.applicationContext, R.string.directfin_history_write_failed, Toast.LENGTH_SHORT).show()
-                }
-            },
+            onCheckpoint = checkpoint,
         )
+        }
     }
 }

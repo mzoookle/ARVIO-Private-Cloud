@@ -120,6 +120,57 @@ internal class DirectfinYoutubeHistory(private val connection: DirectfinYoutubeC
         for (id in snapshot) request("DELETE", id)
     }
 
+    // Same per-credential SID and serialized mutation path as the legacy history API.
+    private suspend fun progressRequest(method: String, id: String,
+                                        body: okhttp3.RequestBody? = null): DirectfinProgress? {
+        repeat(2) { attempt ->
+            val token = sid ?: login().also { sid = it }
+            try {
+                return execute(connection.progressRequest(method, id, token, body)) { response ->
+                    val expected = if (method == "PUT") 204 else 200
+                    if (response.code != expected) throw DirectfinConnectionHttpException(response.code)
+                    if (method == "PUT") null else {
+                        val source = response.body?.source() ?: throw IOException("Missing progress response")
+                        if (source.request(2049L)) throw IOException("Progress response too large")
+                        parseDirectfinProgress(source.readUtf8(), method == "POST")
+                    }
+                }
+            } catch (e: DirectfinConnectionHttpException) {
+                if (e.status != 401 || attempt != 0) throw e
+                sid = null
+            }
+        }
+        throw IOException("Directfin progress session unavailable")
+    }
+
+    suspend fun readProgress(id: String): YoutubeResume? = lock.withLock {
+        try { progressRequest("GET", id)?.resume }
+        catch (e: DirectfinConnectionHttpException) {
+            if (directfinProgressUnsupported(e.status)) null else throw e
+        }
+    }
+
+    private suspend fun startProgress(id: String): String? = lock.withLock {
+        try { requireNotNull(progressRequest("POST", id)?.lease) }
+        catch (e: DirectfinConnectionHttpException) {
+            // Older Directfin versions reject the nested path as an invalid video ID (400).
+            // Only explicit unsupported responses permit legacy history recording.
+            if (!directfinProgressUnsupported(e.status)) throw e
+            request("POST", id)
+            null
+        }
+    }
+
+    private suspend fun writeProgress(id: String, lease: String, sequence: Long, resume: YoutubeResume) {
+        lock.withLock { progressRequest("PUT", id, directfinProgressBody(lease, sequence, resume)) }
+    }
+
+    fun playbackSession(id: String, onFailure: () -> Unit): DirectfinProgressSession {
+        require(youtubeVideoId.matches(id) && !directfinLocalVideo(id))
+        return DirectfinProgressSession(historyScope, { startProgress(id) },
+            { lease, sequence, resume -> writeProgress(id, lease, sequence, resume) }, onFailure)
+    }
+
     /** One write per actual playback start, independent of the player dialog's lifetime. */
     fun recordStarted(id: String, onFailure: () -> Unit) {
         if (!youtubeVideoId.matches(id) || directfinLocalVideo(id)) return

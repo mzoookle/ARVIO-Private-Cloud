@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="directfin_progress_loading">Loading playback position…</string>
+    <string name="directfin_progress_failed">Directfin playback progress could not be synchronized.</string>
+</resources>
