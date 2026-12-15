@@ -408,7 +408,7 @@ private fun YoutubeProfileScreen(touch: Boolean, currentProfile: Profile, select
                         YoutubeButton(stringResource(R.string.invidious_playback_defaults), accent) { playbackSettingsOpen = true }
                         if (!currentProfile.isKidsProfile) {
                             YoutubeButton(stringResource(R.string.invidious_sponsorblock_categories), accent,
-                                enabled = sponsorOrigin.isNotBlank() && library != null) { sponsorCategoriesOpen = true }
+                                enabled = (selection.directfinSelected || sponsorOrigin.isNotBlank() && library != null)) { sponsorCategoriesOpen = true }
                         }
                     }
                     if (libraryError) Text(stringResource(R.string.invidious_library_error), color = MaterialTheme.colorScheme.error)

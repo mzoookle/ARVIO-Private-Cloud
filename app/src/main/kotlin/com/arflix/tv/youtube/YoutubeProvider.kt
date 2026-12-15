@@ -52,6 +52,9 @@ class InvidiousYoutubeProvider private constructor(origin: String, private val d
     // Playback-only is the default, including inherited child connections.
     internal val accountHistory = if (directfin != null && accountProfileId != null)
         DirectfinYoutubeHistory(directfin, accountProfileId) else null
+    // Captions are playback metadata, not account-library operations.
+    internal val directfinCaptions = directfin?.let(::DirectfinYoutubeCaptions)
+    internal val directfinSponsorBlock = directfin?.let(::DirectfinYoutubeSponsorBlock)
     private val base = requireNotNull(normalizeYoutubeOrigin(origin))
     private val searches = YoutubeMetadataCache<List<YoutubeVideo>>()
     private val detailCache = YoutubeMetadataCache<YoutubeDetails>()
