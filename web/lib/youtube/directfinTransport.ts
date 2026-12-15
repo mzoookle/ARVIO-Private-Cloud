@@ -65,14 +65,22 @@ async function boundedBody(response: Response, limit: number): Promise<Uint8Arra
   return body;
 }
 
+// Only fixed, credential-free messages are surfaced to the diagnostic UI.
+class DirectfinDiagnosticError extends Error {}
+export function directfinDiagnosticMessage(error: unknown, fallback: string): string {
+  return error instanceof DirectfinDiagnosticError ? error.message : fallback;
+}
+
 export class DirectfinYoutubeTransport {
   readonly origin: string;
   #key: string;
   #request: typeof fetch;
-  constructor(origin: string, key: string, request: typeof fetch = fetch) {
+  constructor(origin: string, key: string, request: typeof fetch = (input, init) => globalThis.fetch(input, init)) {
     const base = normalizeDirectfinOrigin(origin);
-    if (!base || !validDirectfinKey(key)) throw new Error('Enter a valid HTTPS Directfin origin and personal API key.');
-    this.origin = base; this.#key = key; this.#request = request;
+    if (!base) throw new DirectfinDiagnosticError('Invalid listener URL. Enter the HTTPS origin only, without an API path or query.');
+    const credential = key.trim();
+    if (!validDirectfinKey(credential)) throw new DirectfinDiagnosticError('Invalid personal API key format. Use the Directfin Invidious key, not a music password or Subsonic key.');
+    this.origin = base; this.#key = credential; this.#request = request;
   }
   /** Accept only URLs constructed by the methods below, never arbitrary upstream URLs. */
   async #get(path: string, query: URLSearchParams | undefined, types: readonly string[], limit: number, signal?: AbortSignal) {
@@ -83,22 +91,29 @@ export class DirectfinYoutubeTransport {
     if (signal?.aborted) abort(); else signal?.addEventListener('abort', abort, {once:true});
     const timer = setTimeout(abort, 15_000);
     try {
-      const response = await this.#request(url, {method:'GET', signal:controller.signal, credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer', headers:{Accept:types.join(', '), 'X-Directfin-API-Key':this.#key}});
-      if (response.redirected || (response.url && new URL(response.url).origin !== this.origin)) { await response.body?.cancel(); throw new Error('Unexpected Directfin redirect'); }
-      if (!response.ok) { await response.body?.cancel(); throw new Error(`Directfin returned HTTP ${response.status}`); }
+      let response: Response;
+      try {
+        response = await this.#request(url, {method:'GET', signal:controller.signal, credentials:'omit', redirect:'error', cache:'no-store', referrerPolicy:'no-referrer', headers:{Accept:types.join(', '), 'X-Directfin-API-Key':this.#key}});
+      } catch {
+        throw new DirectfinDiagnosticError(controller.signal.aborted
+          ? 'Directfin request timed out or was cancelled.'
+          : 'Browser could not complete the Directfin request. Check Console for CSP, CORS, TLS, blocked requests or redirects.');
+      }
+      if (response.redirected || (response.url && new URL(response.url).origin !== this.origin)) { await response.body?.cancel(); throw new DirectfinDiagnosticError('Unexpected Directfin redirect.'); }
+      if (!response.ok) { await response.body?.cancel(); throw new DirectfinDiagnosticError(`Directfin returned HTTP ${response.status}.`); }
       const type = (response.headers.get('Content-Type') ?? '').split(';')[0].trim().toLowerCase();
-      if (!types.includes(type)) { await response.body?.cancel(); throw new Error('Unexpected Directfin response type'); }
+      if (!types.includes(type)) { await response.body?.cancel(); throw new DirectfinDiagnosticError('Unexpected Directfin response type. Check the API listener and proxy.'); }
       return {bytes:await boundedBody(response, limit), type};
     } finally { clearTimeout(timer); signal?.removeEventListener('abort', abort); }
   }
   async #json(path: string, query?: URLSearchParams, signal?: AbortSignal, limit = jsonLimit): Promise<unknown> {
     const {bytes} = await this.#get(path, query, ['application/json'], limit, signal);
     try { return JSON.parse(new TextDecoder('utf-8', {fatal:true}).decode(bytes)); }
-    catch { throw new Error('Invalid Directfin JSON'); }
+    catch { throw new DirectfinDiagnosticError('Invalid Directfin JSON response.'); }
   }
   async testConnection(signal?: AbortSignal): Promise<void> {
     const stats = record(await this.#json('/api/v1/stats', undefined, signal, 64 * 1024));
-    if (record(stats.software).branch !== 'directfin') throw new Error('Not a Directfin YouTube API');
+    if (record(stats.software).branch !== 'directfin') throw new DirectfinDiagnosticError('The stats response does not identify a Directfin YouTube API.');
   }
   async search(query: string, page = 1, signal?: AbortSignal): Promise<DirectfinSearchVideo[]> {
     const q = query.trim().slice(0, 200); if (!q) return [];

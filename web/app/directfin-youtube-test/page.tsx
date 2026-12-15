@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { DirectfinYoutubeTransport, countDirectfinMediaGrants, type DirectfinSearchVideo } from '../../lib/youtube/directfinTransport';
+import { DirectfinYoutubeTransport, directfinDiagnosticMessage, countDirectfinMediaGrants, type DirectfinSearchVideo } from '../../lib/youtube/directfinTransport';
 
 /** Temporary, isolated Phase 5a browser diagnostic; no application/profile state or server proxy. */
 export default function DirectfinYoutubeTestPage() {
@@ -26,7 +26,7 @@ export default function DirectfinYoutubeTestPage() {
     active.current?.abort(); const controller=new AbortController();active.current=controller;
     setBusy(true);setMessage('');
     try { await task(controller.signal); }
-    catch { if(!controller.signal.aborted) setMessage(failure); }
+    catch (error) { if(!controller.signal.aborted) setMessage(directfinDiagnosticMessage(error, failure)); }
     finally { if(active.current===controller){active.current=null;setBusy(false);} }
   }
   function connect() {

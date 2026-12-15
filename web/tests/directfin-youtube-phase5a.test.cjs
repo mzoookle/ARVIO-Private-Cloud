@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { load } = require('./load.cjs');
-const { DirectfinYoutubeTransport, normalizeDirectfinOrigin, validDirectfinKey, directfinMediaGrant, countDirectfinMediaGrants, parseDirectfinSearch } = load('lib/youtube/directfinTransport.ts', {}, {fetch, Blob});
+const { DirectfinYoutubeTransport, directfinDiagnosticMessage, normalizeDirectfinOrigin, validDirectfinKey, directfinMediaGrant, countDirectfinMediaGrants, parseDirectfinSearch } = load('lib/youtube/directfinTransport.ts', {}, {fetch, Blob});
 const origin = 'https://directfin.example.test';
 const key = 'dfiv.'+'a'.repeat(32)+'.'+'b'.repeat(64);
 const id = 'abcdefghijk';
@@ -47,4 +47,34 @@ test('propagates cancellation and rejects foreign redirect responses',async()=>{
   await assert.rejects(new DirectfinYoutubeTransport(origin,key,async(_,init)=>{assert.equal(init.signal.aborted,true);throw Error('aborted');}).testConnection(c.signal));
   const response=json({software:{branch:'directfin'}});Object.defineProperty(response,'redirected',{value:true});
   await assert.rejects(new DirectfinYoutubeTransport(origin,key,async()=>response).testConnection());
+});
+
+// Simulate a Web IDL fetch implementation requiring its global receiver.
+test('default browser fetch retains its global receiver',async()=>{
+  const marker = Symbol('browser receiver');
+  let calls=0;
+  const nativeFetch = function(url,init) {
+    if(this?.browserReceiver !== marker) throw new TypeError('Illegal invocation');
+    calls++;assert.equal(init.headers['X-Directfin-API-Key'],key);
+    return Promise.resolve(json({software:{branch:'directfin'}}));
+  };
+  const browser = load('lib/youtube/directfinTransport.ts', {}, {fetch:nativeFetch, browserReceiver:marker});
+  await new browser.DirectfinYoutubeTransport(origin,key).testConnection();
+  assert.equal(calls,1);
+});
+test('diagnostics distinguish local validation, HTTP rejection and network errors without leaking input',async()=>{
+  const fallback='Connection failed';
+  let calls=0;
+  const request=async()=>{calls++;return json({software:{branch:'directfin'}});};
+  assert.throws(()=>new DirectfinYoutubeTransport('http://example.test',key,request),e=>directfinDiagnosticMessage(e,fallback).startsWith('Invalid listener URL'));
+  assert.throws(()=>new DirectfinYoutubeTransport(origin,'secret-not-a-key',request),e=>directfinDiagnosticMessage(e,fallback).startsWith('Invalid personal API key'));
+  assert.equal(calls,0);
+  await new DirectfinYoutubeTransport(origin,' '+key+'\n',request).testConnection();
+  assert.equal(calls,1);
+  await assert.rejects(new DirectfinYoutubeTransport(origin,key,async()=>new Response(null,{status:401})).testConnection(),e=>directfinDiagnosticMessage(e,fallback)==='Directfin returned HTTP 401.');
+  await assert.rejects(new DirectfinYoutubeTransport(origin,key,async()=>{throw new TypeError(key+origin);}).testConnection(),e=>{
+    const message=directfinDiagnosticMessage(e,fallback);
+    return message.includes('Browser could not complete')&&!message.includes(key)&&!message.includes(origin);
+  });
+  assert.equal(directfinDiagnosticMessage(new Error(key),fallback),fallback);
 });
