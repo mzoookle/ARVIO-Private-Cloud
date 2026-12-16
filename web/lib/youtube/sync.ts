@@ -53,9 +53,9 @@ export async function readYoutubePlaybackLibrary(accountId:string|undefined,prof
   const raw=window.localStorage.getItem(libraryStorageKey(profileId));
   return readLibrary(raw?record(JSON.parse(raw)):{},profileId);
 }
-export function useSyncedYoutubeOrigin(accountId: string | undefined) {
+export function useSyncedYoutubeOrigin(accountId: string | undefined, owner?:string) {
   const local = useYoutubeOrigin();
-  const [cloud,setCloud] = useState<{account:string;origin:string;error?:string}|null>(null);
+  const [cloud,setCloud] = useState<{account:string;owner?:string;origin:string;error?:string}|null>(null);
   useEffect(()=>{
     if (!accountId) return;
     let cancelled=false, running=false, queued=false;
@@ -67,25 +67,34 @@ export function useSyncedYoutubeOrigin(accountId: string | undefined) {
         checkAccount(accountId!);
         const root=await pullRawPayload(authClient);
         checkAccount(accountId!);
-        const raw=root.youtubeInstanceUrl;
+        const raw=(owner?record(record(root.profileSettingsById)[owner]).youtubeProfileOrigin:undefined)??root.youtubeInstanceUrl;
         const origin=raw === "" ? "" : normalizeYoutubeOrigin(raw);
         if (raw != null && origin === null) throw new Error("Invalid synced Invidious origin");
-        if (!cancelled) setCloud({account:accountId!,origin:raw==null?defaultYoutubeOrigin():origin??""});
-      } catch { if (!cancelled) setCloud(previous=>({account:accountId!,origin: previous && previous.account === accountId ? previous.origin : "",error:"Could not read the synced instance. Retry when Cloud is available."})); }
+        if (!cancelled) setCloud({account:accountId!,owner,origin:raw==null?defaultYoutubeOrigin():origin??""});
+      } catch { if (!cancelled) setCloud(previous=>({account:accountId!,owner,origin: previous && previous.account === accountId && previous.owner===owner ? previous.origin : "",error:"Could not read the synced instance. Retry when Cloud is available."})); }
       finally { running=false; if(queued && !cancelled){queued=false;void refresh();} }
     }
     void refresh(); const timer=window.setInterval(refresh,15000);
     window.addEventListener(change,refresh); window.addEventListener("focus",refresh);
     return ()=>{cancelled=true;window.clearInterval(timer);window.removeEventListener(change,refresh);window.removeEventListener("focus",refresh);};
-  },[accountId]);
-  return accountId ? {origin:cloud?.account===accountId?cloud.origin:"",ready:cloud?.account===accountId,error:cloud?.account===accountId?cloud.error:undefined} : {origin:local,ready:true,error:undefined};
+  },[accountId,owner]);
+  return accountId ? {origin:cloud?.account===accountId&&cloud.owner===owner?cloud.origin:"",ready:cloud?.account===accountId&&cloud.owner===owner,error:cloud?.account===accountId&&cloud.owner===owner?cloud.error:undefined} : {origin:local,ready:true,error:undefined};
 }
-export async function saveSyncedYoutubeOrigin(accountId:string|undefined,value:string) {
+export async function saveSyncedYoutubeOrigin(accountId:string|undefined,value:string,owner?:string) {
   const origin=value === "" ? "" : normalizeYoutubeOrigin(value);
   if (origin===null) throw new Error("Invalid Invidious origin");
   if (!accountId) { saveYoutubeOrigin(origin); return; }
   checkAccount(accountId);
   await mutateCloudPayload(authClient,root=>{
+    checkAccount(accountId);
+    if(owner){
+      requireYoutubeProfileNotDeleted(root,owner);
+      if(!Array.isArray(root.profiles)||!root.profiles.some(p=>p.id===owner&&!p.isKidsProfile))throw Error('Adult profile required');
+      const map=record(root.profileSettingsById);
+      root.profileSettingsById={...map,[owner]:{...record(map[owner]),youtubeProfileOrigin:origin}};
+      stamp(root,'p:'+owner+':youtubeProfileOrigin');
+      return;
+    }
     root.youtubeInstanceUrl=origin; stamp(root,"g:youtubeInstanceUrl");
   });
   announce();

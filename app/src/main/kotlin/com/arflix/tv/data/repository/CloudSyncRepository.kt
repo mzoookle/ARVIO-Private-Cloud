@@ -30,6 +30,7 @@ import com.arflix.tv.util.ACCENT_COLOR_KEY
 import com.arflix.tv.util.OLED_BLACK_BACKGROUND_KEY
 import com.arflix.tv.util.SKIP_PROFILE_SELECTION_KEY
 import com.arflix.tv.util.settingsDataStore
+import com.arflix.tv.youtube.YoutubeSettingsSync
 import com.arflix.tv.youtube.YoutubeCloudField
 import com.arflix.tv.youtube.YoutubeCloudKeys
 import com.arflix.tv.youtube.YoutubeInstanceCloud
@@ -737,7 +738,9 @@ class CloudSyncRepository @Inject constructor(
             // Capture this global from the same transaction as its version; no stale snapshot race.
             var changed = YoutubeInstanceCloud.capture(prefs, localRoot, tsMap, baseMap)
             if (YoutubeSponsorCloud.capture(prefs, localRoot, tsMap, baseMap)) changed = true
+            if (YoutubeSettingsSync.capture(prefs, localRoot, tsMap)) changed = true
             for (key in mergeKeysOf(localRoot)) {
+                if (YoutubeSettingsSync.owns(key)) continue
                 val current = mergeFieldValue(localRoot, key)?.toString() ?: continue
                 val base = if (baseMap.has(key)) baseMap.optString(key) else null
                 if (base == null) {
@@ -768,6 +771,7 @@ class CloudSyncRepository @Inject constructor(
         val ts = appliedRoot.optJSONObject("fieldUpdatedAt") ?: JSONObject()
         val base = JSONObject()
         for (key in mergeKeysOf(appliedRoot)) {
+            if (YoutubeSettingsSync.owns(key)) continue
             mergeFieldValue(appliedRoot, key)?.let { base.put(key, it.toString()) }
         }
         // A legacy/malformed URL field must not reset the local version or baseline.
@@ -803,7 +807,7 @@ class CloudSyncRepository @Inject constructor(
                     }
                     continue
                 }
-                if ((key.startsWith("i:") || key.startsWith("c:") || com.arflix.tv.music.MusicCloudKeys.isServerField(key) || YoutubeCloudKeys.isField(key)) && currentTs.optLong(key) > ts.optLong(key)) {
+                if ((YoutubeSettingsSync.owns(key) || key.startsWith("i:") || key.startsWith("c:") || com.arflix.tv.music.MusicCloudKeys.isServerField(key) || YoutubeCloudKeys.isField(key)) && currentTs.optLong(key) > ts.optLong(key)) {
                     ts.put(key, currentTs.get(key))
                     if (currentBase.has(key)) base.put(key, currentBase.get(key))
                 }
@@ -1940,6 +1944,7 @@ class CloudSyncRepository @Inject constructor(
         // ── Per-profile settings ──
         root.optJSONObject("profileSettingsById")?.toString()?.takeIf { it.isNotBlank() }?.let { json ->
             val type = TypeToken.getParameterized(Map::class.java, String::class.java, CloudProfileSettings::class.java).type
+            val syncProfiles = profileRepository.getProfiles().associateBy { it.id }
             val settingsByProfile: Map<String, CloudProfileSettings> = gson.fromJson(json, type) ?: emptyMap()
             if (settingsByProfile.isNotEmpty()) {
                 context.settingsDataStore.edit { prefs ->
@@ -2053,6 +2058,9 @@ class CloudSyncRepository @Inject constructor(
                         )
                         state.musicServerConfigJson?.let {
                             com.arflix.tv.music.MusicCloudKeys.restoreServer(prefs, profileId, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject())
+                        }
+                        syncProfiles[profileId]?.let { profile ->
+                            YoutubeSettingsSync.restore(context, prefs, root, profileId, profile.isKidsProfile)
                         }
                         state.youtubeSubscriptionsJson?.let { YoutubeCloudKeys.restore(prefs, profileId, YoutubeCloudField.SUBSCRIPTIONS, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject()) }
                         state.youtubeHistoryJson?.let { YoutubeCloudKeys.restore(prefs, profileId, YoutubeCloudField.HISTORY, it, root.optJSONObject("fieldUpdatedAt") ?: JSONObject()) }

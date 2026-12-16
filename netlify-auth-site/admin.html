@@ -68,8 +68,12 @@
           <div class="notice">Provider URLs, API keys, and connection credentials may be present in these records. Treat anything displayed here as confidential. Add-on removal follows ARVIO's current sync behavior and removes that add-on from the account's other profiles too.</div>
           <div class="config-toolbar">
             <div><label for="configProfile">Profile</label><select id="configProfile"></select></div>
-            <div><label for="configSection">Configuration area</label><select id="configSection"><option value="profileSettings">Playback &amp; home servers</option><option value="addons">Add-ons / media sources</option><option value="iptv">IPTV providers &amp; playlists</option><option value="catalogs">Catalogs &amp; visibility</option><option value="globalSettings">Account-wide preferences</option><option value="integrations">Tracking integrations</option></select></div>
+            <div><label for="configSection">Configuration area</label><select id="configSection"><option value="profileSettings">Playback &amp; home servers</option><option value="youtube">YouTube settings</option><option value="addons">Add-ons / media sources</option><option value="iptv">IPTV providers &amp; playlists</option><option value="catalogs">Catalogs &amp; visibility</option><option value="globalSettings">Account-wide preferences</option><option value="integrations">Tracking integrations</option></select></div>
             <button id="reloadConfig" type="button">Reload</button>
+          </div>
+          <div id="youtubeKeyRow" hidden>
+            <label for="youtubeKey">Replacement Directfin API key</label>
+            <input id="youtubeKey" type="password" autocomplete="new-password" spellcheck="false">
           </div>
           <label for="configJson" id="configJsonLabel">Configuration JSON</label>
           <textarea id="configJson" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
@@ -236,6 +240,7 @@
     if(!visible.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=5;td.textContent="No matching users.";td.className="muted";tr.append(td);$("usersBody").append(tr);}
   }
   const CONFIG_SECTIONS = {
+    youtube: { label: "YouTube settings", help: 'Set backend to "directfin" with an HTTPS origin and a replacement key, or "invidious" to disconnect. Leave the key blank to keep the same connection. Null uses legacy defaults. Use "" to disable an origin. Playback accepts {"startFullscreen":false,"quality":1080,"showComments":true}. Children inherit the connection.' },
     profileSettings: { label: "Playback & home servers", help: "Profile-scoped playback, subtitle, source-priority, and home-server connection settings. homeServerConnectionJson is the Android-compatible home-server connection record." },
     addons: { label: "Add-ons / media sources", help: "Installations and configured URLs are shared. Set enabled true/false to toggle this profile only. Removing a record uninstalls it for every profile." },
     iptv: { label: "IPTV providers & playlists", help: "Playlist URLs, EPGs, Stalker portals, favorites, hidden groups, ordering, and related IPTV state for this profile." },
@@ -252,6 +257,10 @@
     const meta = CONFIG_SECTIONS[section] || CONFIG_SECTIONS.profileSettings;
     $("configJsonLabel").textContent = `${meta.label} (JSON)`;
     $("configHelp").textContent = meta.help;
+    const yt = section === "youtube" && currentConfigValue().backend !== "inherited";
+    $("youtubeKeyRow").hidden = !yt;
+    $("youtubeKey").value = "";
+    $("youtubeKey").placeholder = yt && currentConfigValue().configured ? "•••••••• (saved)" : "No saved key";
     $("configJson").value = JSON.stringify(currentConfigValue(), null, 2);
     configDirty = false;
     setStatus("configStatus", "Loaded from the current account sync snapshot.", "success");
@@ -355,11 +364,13 @@
   $("dismissPassword").addEventListener("click",()=>{$("temporaryPassword").textContent="";$("resetResult").classList.add("hidden");$("copyPassword").textContent="Copy temporary password";});
   $("configSection").addEventListener("change",()=>{if(configDirty&&!confirm("Discard unsaved JSON edits?")){ $("configSection").value=activeConfigSection; return;} renderConfigEditor();});
   $("configProfile").addEventListener("change",async()=>{if(configDirty&&!confirm("Discard unsaved JSON edits and switch profiles?")){ $("configProfile").value=configData?.profileId||""; return;} try{await loadProfileConfig($("configProfile").value);}catch(error){setStatus("configStatus",error.message,"error");}});
+  $("youtubeKey").addEventListener("input",()=>{configDirty=true;});
   $("configJson").addEventListener("input",()=>{configDirty=true;setStatus("configStatus","Unsaved changes.");});
   $("reloadConfig").addEventListener("click",async()=>{if(configDirty&&!confirm("Discard unsaved JSON edits and reload from the server?"))return;try{await loadProfileConfig($("configProfile").value);}catch(error){setStatus("configStatus",error.message,"error");}});
   $("saveConfig").addEventListener("click",async()=>{
     let value; try{value=JSON.parse($("configJson").value);}catch(error){setStatus("configStatus",`Invalid JSON: ${error.message}`,"error");return;}
     const section=$("configSection").value, profileId=$("configProfile").value;
+    if(section==="youtube" && $("youtubeKey").value && value && typeof value==="object")value.key=$("youtubeKey").value.trim();
     const message=section==="addons"?"Save these add-on changes? Enabled/disabled applies only to the selected profile. Removing an add-on uninstalls it for every profile.":`Save ${CONFIG_SECTIONS[section].label} for this account?`;
     if(!confirm(message))return;
     setStatus("configStatus","Saving configuration…");$("saveConfig").disabled=true;

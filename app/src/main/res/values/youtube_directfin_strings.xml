@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="youtube_backend">YouTube backend</string>
-    <string name="youtube_directfin_hint">Use the HTTPS Directfin YouTube API origin and your personal Invidious API key. This connection is saved on this device for the current profile. The upstream Invidious server can stay private.</string>
+    <string name="youtube_directfin_hint">Use the HTTPS Directfin YouTube API origin and your personal Invidious API key. When Cloud is connected, the server and personal key sync to devices on this account for the current profile. The upstream Invidious server can stay private.</string>
     <string name="youtube_directfin_url">Directfin YouTube API URL</string>
     <string name="youtube_directfin_key">Directfin Invidious API key</string>
     <string name="youtube_directfin_key_saved">A key is saved for this origin. Leave blank to keep it.</string>

@@ -228,7 +228,7 @@ function mergeTimestampedSettings(storedPayload, incoming) {
   // The URL and its version must move together, even if an older client uploads
   // the timestamp map without knowing the actual setting. Empty is an explicit disable.
   const youtubeInstanceVersions = {};
-  const sponsorCategoryVersions = {};
+  const youtubeProfileVersions = {};
 
   if (isPlainObject(stored.addonMetadataByKey) && !hasOwn(output, "addonMetadataByKey")) {
     output.addonMetadataByKey = stored.addonMetadataByKey;
@@ -329,6 +329,29 @@ function mergeTimestampedSettings(storedPayload, incoming) {
     if (changed) output.profileSettingsById = next;
   }
 
+  // Older clients may echo a version without the credential. Keep the atomic pair.
+  // Resolve competing first-run imports in favor of the already stored connection.
+  if (isPlainObject(output.profileSettingsById)) {
+    const { validConnection } = require("./_youtube-settings");
+    const next = { ...output.profileSettingsById };
+    for (const [id, profile] of Object.entries(next)) {
+      if (!isActive(id) || !isPlainObject(profile)) continue;
+      const field = "youtubeConnectionJson", key = `p:${id}:${field}`;
+      const old = storedSettings?.[id]?.[field], fresh = incomingSettings?.[id]?.[field];
+      if (old === undefined && fresh === undefined) continue;
+      const copy = { ...profile };
+      delete copy[field];
+      const child = Array.isArray(output.profiles) && output.profiles.some(p=>p?.id===id && p.isKidsProfile);
+      const useOld = validConnection(old) && (!validConnection(fresh) || tsOf(storedTs,key) >= tsOf(incomingTs,key));
+      const chosen = useOld ? old : fresh;
+      const version = tsOf(useOld ? storedTs : incomingTs,key);
+      if (!child && validConnection(chosen) && version > 0) copy[field] = chosen;
+      youtubeProfileVersions[key] = copy[field] ? version : null;
+      next[id] = copy;
+    }
+    output.profileSettingsById = next;
+  }
+
   // Preserve category value/version as a pair, including uploads from older clients
   // that carry a timestamp but omit the new setting. Empty array means skip nothing.
   const categoryField = "youtubeSponsorCategoriesJson";
@@ -354,7 +377,7 @@ function mergeTimestampedSettings(storedPayload, incoming) {
       const copy = { ...profile };
       if (chosen === null) delete copy[categoryField]; else copy[categoryField] = chosen;
       next[id] = copy;
-      sponsorCategoryVersions[key] = chosen === null ? null : tsOf(useOld ? storedTs : incomingTs, key);
+      youtubeProfileVersions[key] = chosen === null ? null : tsOf(useOld ? storedTs : incomingTs, key);
     }
     output.profileSettingsById = next;
   }
@@ -414,7 +437,7 @@ function mergeTimestampedSettings(storedPayload, incoming) {
       if (version === null) delete mergedTs[`g:${key}`];
       else mergedTs[`g:${key}`] = version;
     }
-    for (const [key, version] of Object.entries(sponsorCategoryVersions)) {
+    for (const [key, version] of Object.entries(youtubeProfileVersions)) {
       if (version === null) delete mergedTs[key];
       else mergedTs[key] = version;
     }

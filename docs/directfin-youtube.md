@@ -73,7 +73,7 @@ for server-specific changes.
 Open the main Settings > YouTube section as an adult profile, choose Directfin,
 enter the public HTTPS origin of the Invidious-compatible listener, and enter
 that user's personal Directfin API key. Test the connection and save it. The
-saved connection is device-local; configure each device separately. Android TV
+saved connection synchronizes through Private Cloud for this adult profile. Android TV
 uses the same backend selection and supports remote-control navigation.
 
 ### Web
@@ -89,7 +89,7 @@ uses the same backend selection and supports remote-control navigation.
    menu for quality, codec, captions and playback preferences.
 
 Web shows a saved-connection indicator without redisplaying the key. Re-enter
-it to retest or replace a saved connection. Disconnect removes the local
+it to retest or replace a saved connection. Disconnect removes the synced
 credential; switching to Invidious also clears the saved Directfin credential.
 Standalone Invidious retains its own instance and SponsorBlock configuration.
 
@@ -125,8 +125,8 @@ not guaranteed by this integration.
 | History and resume | Directfin account | ARVIO Cloud profile | Local profile |
 | Subscriptions | Directfin account | ARVIO Cloud profile | Local profile |
 | Adult Directfin playlists / Watch Later | Directfin account | Not exposed | Not exposed |
-| Directfin connection | Device-local adult configuration | Inherited | Inherited |
-| Playback defaults | Device/profile-local | Device/profile-local | Device/profile-local |
+| Directfin connection | Adult profile via ARVIO Cloud | Inherited | Inherited |
+| Playback defaults | ARVIO Cloud profile | ARVIO Cloud profile | Local profile |
 | SponsorBlock categories | Adult profile policy | Inherited adult policy | Inherited adult policy |
 
 Kids must have YouTube explicitly enabled in their profile. They inherit the
@@ -155,14 +155,30 @@ the final Web integration.
 
 ## Credential and security boundaries
 
-The reusable Directfin personal key is not placed in request URLs or synchronized
-to ARVIO Cloud. Web stores it in browser localStorage scoped to the account and
-adult profile. Scripts running on the ARVIO origin can access this storage; it
-is not an encrypted vault. Use trusted Web deployments and browser profiles,
-disconnect before sharing a browser profile, and rotate or revoke exposed keys
-on Directfin. Clearing browser site data removes device-local connection state.
-ARVIO profile restrictions are application-level controls, not isolation from
-someone with browser developer tools or access to the inherited adult key.
+Signed-in devices synchronize the Directfin origin and personal key as one
+profile setting through the existing account snapshot. Private Cloud encrypts
+the PostgreSQL blob at rest. This is not end-to-end encryption. All authenticated
+clients of this ARVIO account can read the snapshot. Use a dedicated key and
+only trusted devices. Android encrypts its local copy with Keystore. Web caches
+it in account/profile localStorage accessible to same-origin scripts. Disconnect
+and sync before retiring a device. Revoke the key in Directfin to invalidate
+offline copies. Guests remain local.
+
+Deploy API and portal first, then Web and Android/TV. No SQL migration is needed.
+Existing device connections import at low priority on sync. Save the intended
+connection again on an adult profile to override competing imports. Check
+Admin → Profile configuration → YouTube settings. The portal never returns
+the stored key. Changing the origin requires a replacement key. Switching to
+Invidious removes the synced credential. Missing standalone and SponsorBlock
+overrides use account defaults. An empty string disables the override's service.
+Save playback preferences once to publish existing device defaults. Quality is
+shared between players. Web-specific codec and caption preferences sync between
+browsers. Players read defaults when opened.
+
+To verify, save on Web and sync Android. Change the quality on Android and
+check another Android device and Web. Disconnect, then reconnect a stale client
+and verify the connection stays cleared. Confirm child profiles inherit the
+connection and keep separate libraries. Adult history remains in Directfin.
 
 Metadata, captions and SponsorBlock requests use `X-Directfin-API-Key`. Media
 requests use time-limited signed Directfin grants; the reusable key is not passed

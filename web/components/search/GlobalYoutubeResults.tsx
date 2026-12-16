@@ -31,8 +31,8 @@ export function GlobalYoutubeResults({ accountId, query, onRemember, onConfigure
 }
 function StandaloneYoutubeResults({ accountId, query, onRemember, onConfigure }: Props) {
   const t=useTranslation();
-  const config = useSyncedYoutubeOrigin(accountId);
   const {activeProfile,auth}=useAppPick("activeProfile","auth");
+  const config = useSyncedYoutubeOrigin(accountId,activeProfile?.id);
   const [playing,setPlaying]=useState<{video:YoutubeVideo;origin:string}|null>(null);
   const allowed=!!activeProfile&&canUseGlobalYoutubeSearch(activeProfile)&&auth?.userId===accountId;
   useEffect(()=>{setPlaying(null);},[config.origin,activeProfile?.id,accountId]);

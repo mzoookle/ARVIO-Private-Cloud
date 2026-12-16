@@ -2,7 +2,7 @@
 <resources>
     <string name="youtube_title">YouTube</string>
     <string name="youtube_setup">YouTube (Invidious)</string>
-    <string name="youtube_setup_hint">Configure your Invidious instance. When connected to ARVIO Cloud, this setting is shared across your devices and profiles. Videos open in the native player when compatible streams are available. External playback is also available.</string>
+    <string name="youtube_setup_hint">Configure your Invidious instance. When connected to ARVIO Cloud, this setting is shared across your devices for this profile. Videos open in the native player when compatible streams are available. External playback is also available.</string>
     <string name="youtube_instance_url">Invidious origin (https://…)</string>
     <string name="youtube_invalid_url">Enter an HTTP or HTTPS origin without a path, credentials, query or fragment.</string>
     <string name="youtube_save_failed">Could not save the Invidious configuration.</string>

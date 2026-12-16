@@ -21,8 +21,8 @@ type Tab = "Search" | "Latest uploads" | "Subscriptions" | "History" | "Playlist
 type Details = Awaited<ReturnType<InvidiousYoutubeProvider["details"]>>;
 export function YoutubeScreen() {
   const { auth, activeProfile, profiles, setSection } = useAppPick("auth", "activeProfile", "profiles", "setSection");
-  const config = useSyncedYoutubeOrigin(auth?.userId);
   const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
+  const config = useSyncedYoutubeOrigin(auth?.userId,directfin.ownerId);
   if (!activeProfile || !canProfileOpenYoutube(activeProfile)) return null;
   if (directfin.preference.backend==='directfin') return <DirectfinYoutubeScreen key={JSON.stringify([auth?.userId,activeProfile.id,directfin.ownerId,directfin.revision])} client={directfin.client} kids={activeProfile.isKidsProfile===true} onConfigure={()=>{requestSourceSettings("youtube");setSection("settings");}}/>;
   if (!config.ready) return <section className="screen yt-screen">Loading YouTube configuration…</section>;
@@ -120,7 +120,7 @@ function YoutubeView({origin,configError,accountId,profileId,kids,leave}:{origin
         <button type="button" className="yt-button" aria-expanded={settingsPanel==="playback"} onClick={()=>{close();setSettingsPanel(v=>v==="playback"?null:"playback");}}><Settings size={18}/>Playback settings</button>
         {!kids&&<button type="button" className="yt-button" aria-expanded={settingsPanel==="categories"} onClick={()=>{close();setSettingsPanel(v=>v==="categories"?null:"categories");}}>SponsorBlock categories</button>}
       </nav>
-      {settingsPanel==="playback"&&<YoutubePlaybackDefaults kidsScope={kids?{account:accountId,profile:profileId}:undefined} allowComments={!kids} onClose={()=>setSettingsPanel(null)}/>}
+      {settingsPanel==="playback"&&<YoutubePlaybackDefaults kidsScope={{account:accountId,profile:profileId,adult:!kids}} allowComments={!kids} onClose={()=>setSettingsPanel(null)}/>}
       {!kids&&settingsPanel==="categories"&&<YoutubeSponsorSettings accountId={accountId} profileId={profileId} onClose={()=>setSettingsPanel(null)}/>}
       {!ready&&<p className="yt-status">Loading personal library…</p>}{syncError&&<p role="alert">{syncError}</p>}
       {tab==="Search"&&<form className="yt-search" onSubmit={e=>{e.preventDefault();if(input.trim()){setQuery(input.trim());setPage(1);provider?.clearMetadataCache();setRefresh(n=>n+1);}}}><label><Search size={20}/><input type="search" value={input} maxLength={200} onChange={e=>setInput(e.target.value)} placeholder="Search YouTube videos" aria-label="Search YouTube videos"/></label><button className="yt-button" disabled={!input.trim()}>Search</button></form>}

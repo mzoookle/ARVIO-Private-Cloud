@@ -45,8 +45,8 @@ export function TopNav() {
   const [scrolled, setScrolled] = useState(false);
   const barRef = useRef<HTMLElement>(null);
   // Live TV is hidden for kids unless explicitly enabled by their parent (Android parity).
-  const {origin: youtubeOrigin} = useSyncedYoutubeOrigin(auth?.userId);
   const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
+  const {origin: youtubeOrigin} = useSyncedYoutubeOrigin(auth?.userId,directfin.ownerId);
   const youtubeConfigured=directfin.preference.backend==='directfin'?!!directfin.client:!!youtubeOrigin;
   const visibleNav = nav.filter((item) => (item.id !== "youtube" || (youtubeConfigured && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
   const navFocus = useRef<{ button: HTMLButtonElement; container: HTMLElement } | null>(null);

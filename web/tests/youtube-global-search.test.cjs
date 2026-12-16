@@ -34,7 +34,7 @@ test('global selector isolates the Invidious search from TMDB and uses profile-s
 });
 test('global results reuse synced configuration, cancel obsolete requests, and launch the shared player with external fallback', () => {
   const screen = fs.readFileSync(path.join(__dirname, '../components/search/GlobalYoutubeResults.tsx'), 'utf8');
-  assert.ok(screen.includes('useSyncedYoutubeOrigin(accountId)'));
+  assert.ok(screen.includes('useSyncedYoutubeOrigin(accountId,activeProfile?.id)'));
   assert.ok(screen.includes('provider.search(query, page, controller.signal)'));
   assert.ok(screen.includes('clearTimeout(timer); controller.abort()'));
   assert.ok(screen.includes('href={provider.watchUrl(video)}'));

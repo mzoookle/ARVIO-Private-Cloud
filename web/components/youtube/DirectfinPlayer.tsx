@@ -1,4 +1,5 @@
 'use client';
+import { savePlayer } from '@/lib/youtube/settingsCloud';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { directfinDiagnosticMessage, type DirectfinSearchVideo, type DirectfinYoutubeTransport } from '@/lib/youtube/directfinTransport';
 import { directfinProgressiveFormats, type DirectfinProgressiveFormat } from '@/lib/youtube/directfinPlayback';
@@ -172,7 +173,7 @@ export function DirectfinPlayer({client,video,onClose}:{client:DirectfinYoutubeT
     if(document.fullscreenElement===stage)void document.exitFullscreen().catch(()=>setSettingsMessage('Could not exit fullscreen.'));
     else if(stage.requestFullscreen)void stage.requestFullscreen().catch(()=>setSettingsMessage('Fullscreen unavailable.'));
   }
-  function persist(){try{if(kids)saveKidsDirectfinPlayerDefaults(accountId,profileId,defaults);else saveDirectfinPlayerDefaults(accountId,owner,false,{...defaults,autoSkip});setSettingsMessage('Playback defaults saved for this browser.');}catch{setSettingsMessage('Could not save playback defaults.');}}
+  async function persist(){try{await savePlayer({account:accountId,profile:profileId,adult:!kids},{quality:defaults.height},{...defaults,autoSkip});setSettingsMessage('Playback defaults saved.');}catch{setSettingsMessage('Could not save playback defaults.');}}
   function saveCategories(){if(kids||!sponsor.ready||sponsor.error||!draftCategories)return;setSaving(true);setSettingsMessage('');void saveSponsorCategories(accountId,profileId,false,draftCategories).then(()=>{setDraftCategories(null);setSettingsMessage('SponsorBlock categories saved.');},()=>setSettingsMessage('Could not save SponsorBlock categories.')).finally(()=>setSaving(false));}
   function remember(){const node=media.current;if(node&&Number.isFinite(node.currentTime))resume.current={time:node.currentTime,play:!node.paused};}
   function choose(next:number){if(next===index||!formats[next])return;remember();setIndex(next);}

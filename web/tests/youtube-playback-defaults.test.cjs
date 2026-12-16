@@ -42,9 +42,9 @@ test('SponsorBlock category and origin writes are independent, including explici
   assert.equal(root.youtubeSponsorBlockUrl,undefined);
   const categories=root.profileSettingsById.adult.youtubeSponsorCategoriesJson;
   await sync.saveSponsorOrigin('a','adult',false,'https://custom.example.net');
-  assert.equal(root.youtubeSponsorBlockUrl,'https://custom.example.net');
+  assert.equal(root.profileSettingsById.adult.youtubeProfileSponsorOrigin,'https://custom.example.net');
   await sync.saveSponsorOrigin('a','adult',false,'');
-  assert.equal(root.youtubeSponsorBlockUrl,'');
+  assert.equal(root.profileSettingsById.adult.youtubeProfileSponsorOrigin,'');
   assert.equal(root.profileSettingsById.adult.youtubeSponsorCategoriesJson,categories);
   assert.equal(root.profileSettingsById.adult.unrelated,'keep');
   await assert.rejects(sync.saveSponsorOrigin('a','kid',false,'https://no.example.net'),/Adult profile required/);
