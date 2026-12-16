@@ -5,6 +5,9 @@ const {
 } = require("../../private-cloud/admin-common");
 const backend = require("./_backend");
 
+const youtube = require("./_youtube-settings");
+const isChild = (payload,id) => payload.profiles.find(p => p.id === id)?.isKidsProfile === true;
+
 const GLOBAL_KEYS = [
   "accentColor", "oledBlackBackground", "skipProfileSelection", "customUserAgent",
   "dnsProvider", "subtitleAiEnabled", "subtitleAiAutoSelect", "subtitleAiFindBestMatch",
@@ -50,7 +53,8 @@ function selectedConfig(payload, profileId, providerStatuses = {}) {
   for (const key of ["simklAccessToken", "simklCredentialUpdatedAt", "mdbListApiKey", "mdbListAccessToken", "mdbListRefreshToken", "mdbListTokenExpiresAt", "mdbListCredentialUpdatedAt"]) delete tracking[key];
   const trakt = object(payload.traktTokens)[profileId] || {};
   return {
-    profileSettings: object(profileSettings),
+    profileSettings: Object.fromEntries(Object.entries(object(profileSettings)).filter(([key]) => !youtube.fields.includes(key))),
+    youtube: youtube.view(profileSettings, isChild(payload,profileId)),
     addons: effectiveAddons,
     iptv: object(iptvMap[profileId]),
     catalogs: {
@@ -112,6 +116,7 @@ function applyProfileSettings(payload, profileId, value, now) {
   const currentMap = object(payload.profileSettingsById);
   const previous = object(currentMap[profileId]);
   const next = { ...value };
+  for (const field of youtube.fields) delete next[field];
   // Omitted keys are retained: the sync merge treats absence as "client did not
   // know this field", not as an explicit deletion. Use an empty/default value
   // supported by that setting when clearing it.
@@ -126,7 +131,7 @@ function applyProfileSettings(payload, profileId, value, now) {
     if (!connections || connections.length > 100) throw badRequest("homeServerConnectionJson_must_contain_at_most_100_connections");
   }
   const changedFields = [...new Set([...Object.keys(previous), ...Object.keys(next)])]
-    .filter((field) => field !== "defaultSubtitle" && field !== "subtitleSettingsUpdatedAt");
+    .filter((field) => !youtube.fields.includes(field) && field !== "defaultSubtitle" && field !== "subtitleSettingsUpdatedAt");
   const timestamp = nextTimestamp(payload, `p:${profileId}:`, changedFields, now);
   for (const field of changedFields) bump(payload, `p:${profileId}:${field}`, timestamp);
   // Legacy mirrors remain for older Android builds that predate profile-scoped settings.
@@ -343,7 +348,7 @@ exports.handler = async (event) => {
     const email = String(body.email || "").trim().toLowerCase();
     const profileId = String(body.profileId || "").trim();
     const section = String(body.section || "").trim();
-    if (!email || !profileId || body.value === undefined || !["profileSettings", "addons", "iptv", "catalogs", "globalSettings", "integrations"].includes(section)) {
+    if (!email || !profileId || body.value === undefined || !["youtube", "profileSettings", "addons", "iptv", "catalogs", "globalSettings", "integrations"].includes(section)) {
       return json(400, { error: "invalid_request" });
     }
     validateSize(body.value);
@@ -357,6 +362,16 @@ exports.handler = async (event) => {
       if (!profileExists(payload, profileId)) return json(404, { error: "profile_not_found" });
       const now = Date.now();
       switch (section) {
+        case "youtube": {
+          if (!isObject(body.value)) throw badRequest("invalid_youtube_settings");
+          const prior = object(object(payload.profileSettingsById)[profileId]);
+          const patch = youtube.changes(prior,isChild(payload,profileId),body.value);
+          const keys = Object.keys(patch);
+          const timestamp = nextTimestamp(payload, `p:${profileId}:`, keys, now);
+          for (const field of keys) bump(payload, `p:${profileId}:${field}`, timestamp);
+          assignProfileMap(payload,"profileSettingsById",profileId,{...prior,...patch});
+          break;
+        }
         case "profileSettings": applyProfileSettings(payload, profileId, body.value, now); break;
         case "addons": applyAddons(payload, profileId, body.value, now); break;
         case "iptv": applyIptv(payload, profileId, body.value, now); break;

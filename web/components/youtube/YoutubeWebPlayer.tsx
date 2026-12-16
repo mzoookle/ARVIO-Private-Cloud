@@ -1,4 +1,5 @@
 "use client";
+import { savePlayer } from '@/lib/youtube/settingsCloud';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ExternalLink, Maximize, Minimize, PictureInPicture2, RotateCw, Settings, X } from "lucide-react";
 import { isProxiedDashRequest, type InvidiousYoutubeProvider, type YoutubeVideo } from "@/lib/youtube/provider";
@@ -19,7 +20,7 @@ const fullscreenKey = "arvio.web.youtube.start-fullscreen.v1";
 
 /** One playback session across retries. Never store resolved stream URLs. */
 export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, profileId, kids, historyAvailable, initialPositionMs = 0, onCheckpoint}: Props) {
-  const kidsScope=kids?{account:accountId,profile:profileId}:undefined;
+  const kidsScope={account:accountId,profile:profileId,adult:!kids};
   const dialog = useRef<HTMLDialogElement>(null);
   const sponsor = useSponsorPolicy(accountId, profileId, kids);
   const [tracker] = useState(() => new SponsorTracker());
@@ -53,7 +54,7 @@ export function YoutubeWebPlayer({provider, origin, video, onClose, accountId, p
   }, []);
   function rememberFullscreen(value: boolean) {
     setStartFullscreen(value);
-    try { if(kidsScope)saveScopedYoutubePlaybackDefaults({...readScopedYoutubePlaybackDefaults(kidsScope),startFullscreen:value},false,kidsScope);else localStorage.setItem(fullscreenKey, String(value)); } catch { /* optional device preference */ }
+    try { void savePlayer(kidsScope,{startFullscreen:value}).catch(()=>{}); } catch { /* optional device preference */ }
   }
   return <dialog ref={dialog} className={`yt-web-player${failure ? " is-failure" : ""}`} aria-label={video.title}
     onCancel={event=>{event.preventDefault();if(!document.fullscreenElement)onClose();}} onKeyDown={event=>{

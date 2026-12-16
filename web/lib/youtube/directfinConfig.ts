@@ -1,4 +1,4 @@
-/** Local browser preference only. Never include this record in Cloud payloads. */
+/** Account/profile-scoped browser cache. Cloud records use this same format. */
 import { normalizeDirectfinOrigin, validDirectfinKey } from './directfinTransport';
 
 export type YoutubeBackend = 'invidious' | 'directfin';

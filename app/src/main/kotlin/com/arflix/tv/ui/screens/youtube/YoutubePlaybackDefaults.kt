@@ -1,5 +1,7 @@
 package com.arflix.tv.ui.screens.youtube
 
+import com.arflix.tv.youtube.YoutubeSettingsSync
+import kotlinx.coroutines.launch
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.layout.*
@@ -50,6 +52,7 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, profil
                                            onSponsorCategoriesSave: (Set<String>) -> Unit = {},
                                            onDismiss: () -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember(context, profileId) { youtubePlaybackPreferences(context, profileId) }
     var fullscreen by remember { mutableStateOf(prefs.getBoolean("start_fullscreen", false)) }
     var comments by remember { mutableStateOf(prefs.getBoolean("show_comments", true)) }
@@ -93,14 +96,17 @@ internal fun YoutubePlaybackDefaultsDialog(touch: Boolean, accent: Color, profil
             }
         },
         confirmButton = { YoutubeButton(stringResource(R.string.youtube_save), accent) {
-            val editor = prefs.edit().putBoolean("start_fullscreen", fullscreen)
-                .putInt("default_quality_height", quality ?: 0)
-            // Restricted profiles must not change the shared comments preference.
-            if (allowComments) editor.putBoolean("show_comments", comments)
-            editor.apply()
-            if (sponsorCategories != null && selectedCategories != sponsorCategories)
-                onSponsorCategoriesSave(canonicalSponsorCategories(selectedCategories))
-            onDismiss()
+            scope.launch {
+                YoutubeSettingsSync.savePlayback(context, profileId, fullscreen, quality, allowComments && comments)
+                val editor = prefs.edit().putBoolean("start_fullscreen", fullscreen)
+                    .putInt("default_quality_height", quality ?: 0)
+                // Restricted profiles must not change the shared comments preference.
+                if (allowComments) editor.putBoolean("show_comments", comments)
+                editor.apply()
+                if (sponsorCategories != null && selectedCategories != sponsorCategories)
+                    onSponsorCategoriesSave(canonicalSponsorCategories(selectedCategories))
+                onDismiss()
+            }
         } },
         dismissButton = { YoutubeButton(stringResource(R.string.youtube_cancel), accent, onClick = onDismiss) })
     LaunchedEffect(touch) { if (!touch) { withFrameNanos { }; runCatching { firstFocus.requestFocus() } } }

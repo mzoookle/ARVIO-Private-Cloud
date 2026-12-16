@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-// Device-local overrides. The old account-wide Cloud fields remain read-only compatibility defaults.
+// Profile overrides. The old account-wide Cloud fields remain read-only compatibility defaults.
 // Missing override is different from an explicitly disabled (empty) value.
 internal fun profileYoutubeOriginKey(id: String) = stringPreferencesKey("youtube_profile_origin_v1:$id")
 internal fun profileYoutubeSponsorKey(id: String) = stringPreferencesKey("youtube_profile_sponsor_v1:$id")
@@ -32,5 +32,9 @@ internal fun profileYoutubeSponsorOrigin(context: Context, profileId: String?): 
 internal suspend fun saveProfileYoutubeSponsorOrigin(context: Context, profileId: String, origin: String) {
     require(profileId.isNotBlank())
     val normalized = requireNotNull(YoutubeSponsorCloud.validated(origin))
-    context.applicationContext.settingsDataStore.edit { it[profileYoutubeSponsorKey(profileId)] = normalized }
+    context.applicationContext.settingsDataStore.edit {
+        it[profileYoutubeSponsorKey(profileId)] = normalized
+        YoutubeSettingsSync.stamp(it, profileId, YoutubeSettingsSync.SPONSOR)
+    }
+    YoutubeSettingsSync.notify(context, profileId)
 }

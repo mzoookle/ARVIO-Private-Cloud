@@ -17,7 +17,7 @@ async function readPolicy(accountId:string|undefined,profileId:string,kids:boole
     const deleted=new Set(list(root.deletedProfileIds));
     const synced=list(root.profiles).map(record).filter(p=>typeof p.id==='string'&&!deleted.has(p.id)).map(p=>({id:p.id as string,isKidsProfile:p.isKidsProfile===true,createdAt:typeof p.createdAt==='number'?p.createdAt:0}));
     const id=owner(profileId,kids,synced);
-    const origin=sponsorOrigin(root[originField]??defaultSponsorOrigin());if(origin===null)throw Error('Invalid SponsorBlock origin');
+    const origin=sponsorOrigin((id?record(record(root.profileSettingsById)[id]).youtubeProfileSponsorOrigin:undefined)??root[originField]??defaultSponsorOrigin());if(origin===null)throw Error('Invalid SponsorBlock origin');
     return {origin,categories:id?readSponsorCategories(record(record(root.profileSettingsById)[id])[field]):['sponsor']};
   }
   const id=owner(profileId,kids,profiles);
@@ -47,8 +47,12 @@ async function writeSponsorSettings(accountId:string|undefined,profileId:string,
     accountCheck(accountId);
     const profile=list(root.profiles).map(record).find(p=>p.id===profileId);
     if(!profile||profile.isKidsProfile===true||list(root.deletedProfileIds).includes(profileId))throw Error('Adult profile required');
-    if(origin!==undefined&&root[originField]!==origin){root[originField]=origin;stamp(root,`g:${originField}`);}
     const byProfile=record(root.profileSettingsById),prior=record(byProfile[profileId]);
+    if(origin!==undefined&&prior.youtubeProfileSponsorOrigin!==origin){
+      prior.youtubeProfileSponsorOrigin=origin;
+      root.profileSettingsById={...byProfile,[profileId]:prior};
+      stamp(root,'p:'+profileId+':youtubeProfileSponsorOrigin');
+    }
     if(json!==undefined&&prior[field]!==json){root.profileSettingsById={...byProfile,[profileId]:{...prior,[field]:json}};stamp(root,`p:${profileId}:${field}`);}
   });accountCheck(accountId);}else{
     if(origin!==undefined)localStorage.setItem(guestOrigin,origin);

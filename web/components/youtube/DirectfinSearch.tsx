@@ -1,4 +1,5 @@
 'use client';
+import { savePlayer } from '@/lib/youtube/settingsCloud';
 import { useEffect, useRef, useState } from 'react';
 import { useAppPick } from '@/lib/store';
 import { useYoutubeLibrary } from '@/lib/youtube/sync';
@@ -159,7 +160,7 @@ function KidsLibrary({account,profile,client,tab}:{account?:string;profile:strin
 
 function KidsPlaybackSettings({account,profile,owner,onClose}:{account?:string;profile:string;owner?:string;onClose:()=>void}) {
   const [draft,setDraft]=useState(()=>readKidsDirectfinPlayerDefaults(account,profile,owner)),[error,setError]=useState('');
-  return <form className="yt-config" onSubmit={e=>{e.preventDefault();try{saveKidsDirectfinPlayerDefaults(account,profile,draft);onClose();}catch{setError('Could not save playback settings.');}}}>
+  return <form className="yt-config" onSubmit={async e=>{e.preventDefault();try{await savePlayer({account,profile},{quality:draft.height},draft);onClose();}catch{setError('Could not save playback settings.');}}}>
     <h2>Playback settings</h2><p>Defaults for this kids profile on this browser. SponsorBlock policy is inherited from an adult.</p>
     <label>Preferred quality<select className="yt-button" value={draft.height??'auto'} onChange={e=>setDraft(v=>({...v,height:e.target.value==='auto'?null:Number(e.target.value)}))}><option value="auto">Auto</option>{[2160,1440,1080,720,480,360,240,144].map(q=><option key={q} value={q}>{q}p</option>)}</select></label>
     <label>Preferred codec<select className="yt-button" value={draft.codec} onChange={e=>setDraft(v=>({...v,codec:e.target.value as DirectfinPlayerDefaults['codec']}))}>{['auto','H.264','VP9','AV1'].map(c=><option key={c} value={c}>{c}</option>)}</select></label>
