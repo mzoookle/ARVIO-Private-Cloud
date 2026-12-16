@@ -154,6 +154,7 @@ export class DirectfinYoutubeTransport {
     const timer=setTimeout(abort,15_000);
     try {
       const headers:Record<string,string>={Accept:'application/json','X-Directfin-API-Key':this.#key,'X-Directfin-Browser-Account':'1'};
+      if(path==='history'||path.startsWith('history?')||path.startsWith('history/'))headers['X-Directfin-Catalog']='video';
       if(body!==undefined)headers['Content-Type']='application/json';
       let response:Response;
       try{response=await this.#request(url,{method,headers,body:body===undefined?undefined:JSON.stringify(body),signal:controller.signal,keepalive:method==='PUT'&&path.endsWith('/progress'),credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer'});}
