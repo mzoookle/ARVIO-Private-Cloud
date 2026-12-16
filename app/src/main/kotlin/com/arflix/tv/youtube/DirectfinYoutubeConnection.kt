@@ -47,6 +47,7 @@ internal class DirectfinYoutubeConnection(rawOrigin: String, private val apiKey:
         videoId?.let { builder.addPathSegment(it) }
         page?.let { builder.addQueryParameter("page", it.toString()).addQueryParameter("max_results", "200") }
         val req = request(builder.build(), "application/json").newBuilder().header("Cookie", "SID=$sid")
+            .header("X-Directfin-Catalog", "video")
         return when (method) {
             "POST" -> req.post(okhttp3.FormBody.Builder().build()).build()
             "DELETE" -> req.delete().build()
@@ -120,6 +121,7 @@ internal class DirectfinYoutubeConnection(rawOrigin: String, private val apiKey:
         val url = base.newBuilder().addPathSegments("api/v1/auth/history")
             .addPathSegment(videoId).addPathSegment("progress").build()
         val req = request(url, "application/json").newBuilder().header("Cookie", "SID=$sid")
+            .header("X-Directfin-Catalog", "video")
         return when (method) {
             "POST" -> req.post(okhttp3.FormBody.Builder().build()).build()
             "PUT" -> req.put(requireNotNull(body)).build()

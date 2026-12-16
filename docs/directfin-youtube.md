@@ -185,6 +185,13 @@ requests use time-limited signed Directfin grants; the reusable key is not passe
 to the DASH engine. Directfin mode does not fall back to direct upstream media
 or SponsorBlock calls from the browser.
 
+Upgrade Directfin with history views before updating ARVIO. Android, TV and Web
+send `X-Directfin-Catalog: video` for Directfin history and progress. Configure
+the Videre Music connection with `X-Directfin-Catalog: music`. Preserve that
+header through proxies and allow it on Web history preflights. Unmarked clients
+receive combined history. Verify separation with fresh plays before clearing
+history, since older servers or a proxy stripping the header can affect both views.
+
 Adult Web account operations use `/api/v1/browser/account/`, exact allowed HTTPS
 Origin, the personal API key and `X-Directfin-Browser-Account: 1`, with credentials
 omitted and redirects rejected. The browser API is disabled by default. The
