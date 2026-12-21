@@ -51,7 +51,6 @@ function selectedConfig(payload, profileId, providerStatuses = {}) {
   const tracking = { ...object(payload.mdbListSyncByProfile)[profileId] };
   // Credentials are never returned to the admin browser. Status is sufficient for operations.
   for (const key of ["simklAccessToken", "simklCredentialUpdatedAt", "mdbListApiKey", "mdbListAccessToken", "mdbListRefreshToken", "mdbListTokenExpiresAt", "mdbListCredentialUpdatedAt"]) delete tracking[key];
-  const trakt = object(payload.traktTokens)[profileId] || {};
   return {
     profileSettings: Object.fromEntries(Object.entries(object(profileSettings)).filter(([key]) => !youtube.fields.includes(key))),
     youtube: youtube.view(profileSettings, isChild(payload,profileId)),
@@ -65,7 +64,8 @@ function selectedConfig(payload, profileId, providerStatuses = {}) {
     },
     globalSettings: Object.fromEntries(GLOBAL_KEYS.filter((key) => Object.prototype.hasOwnProperty.call(payload, key)).map((key) => [key, payload[key]])),
     integrations: {
-      traktStatus: { connected: Boolean(trakt.accessToken || trakt.access_token) },
+      // A legacy token in the snapshot says nothing about current device sessions.
+      traktStatus: { status: "per_device", connected: null },
       simklStatus: providerStatuses.simkl || { provider: "simkl", status: "disconnected", connected: false },
       wetrakrStatus: providerStatuses.wetrakr || { provider: "wetrakr", status: "disconnected", connected: false },
       mdbListStatus: { configured: Boolean(object(payload.mdbListSyncByProfile)[profileId]?.mdbListApiKey || object(payload.mdbListSyncByProfile)[profileId]?.mdbListAccessToken) },

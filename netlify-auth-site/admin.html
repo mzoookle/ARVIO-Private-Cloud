@@ -246,7 +246,7 @@
     iptv: { label: "IPTV providers & playlists", help: "Playlist URLs, EPGs, Stalker portals, favorites, hidden groups, ordering, and related IPTV state for this profile." },
     catalogs: { label: "Catalogs & visibility", help: "Catalog definitions and per-profile hidden catalog ID lists." },
     globalSettings: { label: "Account-wide preferences", help: "These settings are account-wide rather than profile-specific. Only the supported top-level ARVIO global settings are editable here." },
-    integrations: { label: "Tracking integrations", help: "Trakt, SIMKL, and MDBList credentials and routing preferences for this profile. Values are sensitive; never paste this JSON into a public issue or chat." }
+    integrations: { label: "Tracking integrations", help: "Trakt signs in separately on each device. SIMKL and WeTrakr connections are shared through the private cloud. Edit routing preferences here. Keep this JSON private." }
   };
   function currentConfigValue() {
     return configData?.config?.[$("configSection").value] ?? {};

@@ -47,6 +47,13 @@ data class MediaItem(
     // Additional movie-specific fields
     val budget: Long? = null,
     val revenue: Long? = null,
+    // Studios (movies) or networks (series) from the title's TMDB details, comma-joined.
+    // Null until details load, and on items cached before it existed.
+    val studio: String? = null,
+    // Year a finished series last aired; null for movies and running series.
+    val endYear: String? = null,
+    // The series' first TV network logo from TMDB (not a streaming provider's). Null for movies.
+    val networkLogo: String? = null,
     // TV show status
     val status: String? = null, // "Returning Series", "Ended", "Canceled"
     val collectionGroup: CollectionGroupKind? = null,
@@ -254,7 +261,9 @@ data class StreamSource(
     val youTubeAudioUrl: String? = null,
     val youTubeFallbackUrl: String? = null,
     // The playlist or portal an IPTV VOD source came from; the URL that plays can't tell.
-    val iptvSourceId: String? = null
+    val iptvSourceId: String? = null,
+    // Jellyfin/Emby/Plex only: what the player reports to the server so the play shows as a session.
+    val homeServerSession: HomeServerPlaybackSession? = null
 ) : Serializable
 
 enum class StreamPreviewKind { JELLYFIN, PLEX, EMBY, WEBVTT, IMAGE_HLS, BIF }
@@ -280,6 +289,23 @@ data class StreamPreviewMetadata(
     val durationMs: Long = 0L,
     // Original media time = player time + offset. Resume alone does not change this offset.
     val timelineOffsetMs: Long = 0L
+) : Serializable
+
+/**
+ * A Jellyfin/Emby/Plex stream as the server knows it. The player reports start, progress and stop
+ * with these ids (Jellyfin/Emby POST /Sessions/Playing..., Plex /:/timeline), so the play shows in
+ * the server's dashboard and in tools that read its sessions. Headers carry the user's token: never log or persist them.
+ */
+@Immutable
+data class HomeServerPlaybackSession(
+    val serverUrl: String,
+    // Plex reports through GET /:/timeline instead of the Jellyfin/Emby /Sessions/Playing calls.
+    val isPlex: Boolean = false,
+    val itemId: String,
+    val mediaSourceId: String,
+    val playSessionId: String,
+    val playMethod: String,
+    val headers: Map<String, String> = emptyMap()
 ) : Serializable
 
 /**

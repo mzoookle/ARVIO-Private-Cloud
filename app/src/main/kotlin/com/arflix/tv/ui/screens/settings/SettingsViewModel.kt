@@ -227,6 +227,8 @@ data class SettingsUiState(
     val subtitleOptions: List<String> = emptyList(),
     val defaultAudioLanguage: String = "Auto (Original)",
     val secondaryAudioLanguage: String = "Off",
+    /** Custom poster URL template for title cards (issue #1209); "" when off. */
+    val customPosterTemplate: String = "",
     val audioLanguageOptions: List<String> = emptyList(),
     val cardLayoutMode: String = CARD_LAYOUT_MODE_LANDSCAPE,
     val frameRateMatchingMode: String = "Off",
@@ -246,6 +248,7 @@ data class SettingsUiState(
     val subtitleSize: String = "Medium",
     val subtitleColor: String = "White",
     val subtitleStyle: String = "Bold",
+    val subtitleOutlineColor: String = com.arflix.tv.ui.screens.player.SubtitleEdgeStyle.DEFAULT_OUTLINE_COLOR,
     val subtitleFont: String = SubtitleFontOption.DefaultPreference,
     val subtitleOffset: String = "Bottom",
     val subtitleStylized: Boolean = true,
@@ -255,11 +258,12 @@ data class SettingsUiState(
     val trailerAutoPlay: Boolean = true,
     val trailerSoundEnabled: Boolean = false,
     val showAddonStreamDetails: Boolean = false,
-    val trailerDelaySeconds: Int = 1,
+    val trailerDelaySeconds: Int = com.arflix.tv.ui.screens.home.DEFAULT_TRAILER_DELAY_SECONDS,
     /** 0 keeps the fixed row height; 6..10 divides the TV guide into that many rows. */
     val guideRowCount: Int = 0,
     val trailerInCards: Boolean = true,
     val netflixHomeStyle: Boolean = true,
+    val netflixHomeBackdrop: Boolean = false,
     val watchlistOnHome: Boolean = false,
     val comingUpOnHome: Boolean = false,
     val hiddenNavigationSections: Set<String> = emptySet(),
@@ -281,6 +285,9 @@ data class SettingsUiState(
     val playbackCacheLimitGb: Int = com.arflix.tv.player.cache.PlaybackCache.DEFAULT_LIMIT_GB,
     val playbackCacheUsedBytes: Long = 0L,
     val playbackCacheMaxBytes: Long = 0L,
+    // Settings > Storage overview: null until measured; the part being cleared right now.
+    val storageUsage: StorageUsage? = null,
+    val storageClearing: StoragePart? = null,
     val showLoadingStats: Boolean = true,
     val diagnosticsSharingEnabled: Boolean = true,
     val usageStatisticsEnabled: Boolean = false,
@@ -374,7 +381,7 @@ data class SettingsUiState(
     val iptvHiddenGroups: List<String> = emptyList(),
     val iptvGroupOrder: List<String> = emptyList(),
     /** True while the open categories page belongs to a Stalker portal. */
-    val iptvSelectedIsStalkerPortal: Boolean = false,
+    val iptvSelectedHasCatalogTabs: Boolean = false,
     val iptvCategoryTab: StalkerCategoryTab = StalkerCategoryTab.LIVE,
     val iptvStalkerVodCategories: List<StalkerApi.StalkerCategory> = emptyList(),
     val iptvStalkerSeriesCategories: List<StalkerApi.StalkerCategory> = emptyList(),
@@ -607,6 +614,7 @@ class SettingsViewModel @Inject constructor(
     private fun autoPlayNextKey() = profileManager.profileBooleanKey("auto_play_next")
     private fun seekThumbnailsKey() = profileManager.profileBooleanKey(SEEK_THUMBNAILS_PREF)
     private fun secondaryAudioLanguageKey() = profileManager.profileStringKey(SECONDARY_AUDIO_LANGUAGE_PREF)
+    private fun customPosterTemplateKey() = profileManager.profileStringKey(com.arflix.tv.util.CustomPosterTemplate.PREF_NAME)
     private fun autoSourceFailoverKey() = profileManager.profileBooleanKey(AUTO_SOURCE_FAILOVER_PREF)
     private fun externalPlayerKey() = profileManager.profileBooleanKey(com.arflix.tv.ui.screens.player.EXTERNAL_PLAYER_PREF)
     private fun autoPlayNextKeyFor(profileId: String) = profileManager.profileBooleanKeyFor(profileId, "auto_play_next")
@@ -623,6 +631,7 @@ class SettingsViewModel @Inject constructor(
     private fun guideRowCountKey() = profileManager.profileStringKey("guide_row_count")
     private fun trailerInCardsKey() = profileManager.profileBooleanKey("trailer_in_cards")
     private fun netflixHomeStyleKey() = profileManager.profileBooleanKey(com.arflix.tv.ui.screens.home.NETFLIX_HOME_STYLE_KEY)
+    private fun netflixHomeBackdropKey() = profileManager.profileBooleanKey(com.arflix.tv.ui.screens.home.NETFLIX_HOME_BACKDROP_KEY)
     private fun watchlistOnHomeKey() = profileManager.profileBooleanKey(com.arflix.tv.util.WATCHLIST_ON_HOME)
     private fun comingUpOnHomeKey() = profileManager.profileBooleanKey("coming_up_on_home")
     private fun showBudgetKey() = profileManager.profileBooleanKey("show_budget_on_home")
@@ -642,6 +651,7 @@ class SettingsViewModel @Inject constructor(
     private fun subtitleColorKey() = profileManager.profileStringKey("subtitle_color")
     private fun subtitleOffsetKey() = profileManager.profileStringKey("subtitle_offset")
     private fun subtitleStyleKey() = profileManager.profileStringKey("subtitle_style")
+    private fun subtitleOutlineColorKey() = profileManager.profileStringKey("subtitle_outline_color")
     private fun subtitleFontKey() = profileManager.profileStringKey("subtitle_font")
     private fun subtitleStylizedKey() = profileManager.profileBooleanKey("subtitle_stylized")
     private fun filterSubtitlesByLanguageKey() = profileManager.profileBooleanKey("filter_subtitles_by_lang")
@@ -775,7 +785,7 @@ class SettingsViewModel @Inject constructor(
                 runCatching {
                     val cache = com.arflix.tv.player.cache.PlaybackCache
                     cache.get(context)
-                    Triple(cache.limitGb(context), cache.usedBytes(), cache.maxAllowedBytes(context))
+                    Triple(cache.limitGb(context), cache.usedBytes(context), cache.maxAllowedBytes(context))
                 }.getOrNull()
             } ?: return@launch
             _uiState.value = _uiState.value.copy(
@@ -810,6 +820,37 @@ class SettingsViewModel @Inject constructor(
                 toastType = ToastType.SUCCESS
             )
             refreshPlaybackCacheInfo()
+        }
+    }
+
+    /** Measures every part of the storage overview (Settings > Storage). */
+    fun refreshStorageUsage() {
+        viewModelScope.launch {
+            val usage = withContext(Dispatchers.IO) {
+                runCatching { AppStorageUsage.measure(context, iptvRepository) }.getOrNull()
+            } ?: return@launch
+            _uiState.value = _uiState.value.copy(storageUsage = usage)
+        }
+    }
+
+    /** Clears one part of the storage overview, then measures again. */
+    fun clearStoragePart(part: StoragePart) {
+        if (_uiState.value.storageClearing != null) return
+        _uiState.value = _uiState.value.copy(storageClearing = part)
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    runCatching { AppStorageUsage.clear(context, iptvRepository, part) }
+                }
+                _uiState.value = _uiState.value.copy(
+                    toastMessage = SettingsMessage.Res(R.string.storage_cleared, listOf(SettingsMessage.Res(part.label))),
+                    toastType = ToastType.SUCCESS
+                )
+            } finally {
+                _uiState.value = _uiState.value.copy(storageClearing = null)
+            }
+            refreshStorageUsage()
+            if (part == StoragePart.PLAYBACK_CACHE) refreshPlaybackCacheInfo()
         }
     }
 
@@ -922,6 +963,7 @@ class SettingsViewModel @Inject constructor(
             var autoPlay = prefs[autoPlayNextKey()] ?: true
             val seekThumbnailsEnabled = prefs[seekThumbnailsKey()] ?: true
             val secondaryAudio = prefs[secondaryAudioLanguageKey()]?.trim()?.takeIf { it.isNotBlank() } ?: "Off"
+            val customPosterTemplate = prefs[customPosterTemplateKey()]?.trim().orEmpty()
             val autoSourceFailover = prefs[autoSourceFailoverKey()] ?: true
             val externalPlayer = prefs[externalPlayerKey()] ?: false
             var autoPlaySingleSource = prefs[autoPlaySingleSourceKey()] ?: true
@@ -941,11 +983,12 @@ class SettingsViewModel @Inject constructor(
             val trailerAutoPlay = prefs[trailerAutoPlayKey()] ?: true
             val trailerSoundEnabled = prefs[trailerSoundEnabledKey()] ?: false
             val showAddonStreamDetails = prefs[addonStreamDetailsKey()] ?: false
-            val trailerDelaySeconds = prefs[trailerDelayKey()]?.toIntOrNull() ?: 1
+            val trailerDelaySeconds = prefs[trailerDelayKey()]?.toIntOrNull() ?: com.arflix.tv.ui.screens.home.DEFAULT_TRAILER_DELAY_SECONDS
             val guideRowCount = prefs[guideRowCountKey()]?.toIntOrNull()
                 ?.takeIf { it in 6..10 } ?: 0
             val trailerInCards = prefs[trailerInCardsKey()] ?: true
             val netflixHomeStyle = prefs[netflixHomeStyleKey()] ?: true
+            val netflixHomeBackdrop = prefs[netflixHomeBackdropKey()] ?: false
             val watchlistOnHome = prefs[watchlistOnHomeKey()] ?: false
             val comingUpOnHome = prefs[comingUpOnHomeKey()] ?: false
             val spoilerBlurEnabled = prefs[spoilerBlurKey()] ?: false
@@ -979,6 +1022,8 @@ class SettingsViewModel @Inject constructor(
             val subtitleSize = prefs[subtitleSizeKey()] ?: "Medium"
             val subtitleColor = prefs[subtitleColorKey()] ?: "White"
             val subtitleStyle = prefs[subtitleStyleKey()] ?: "Bold"
+            val subtitleOutlineColor = prefs[subtitleOutlineColorKey()]
+                ?: com.arflix.tv.ui.screens.player.SubtitleEdgeStyle.DEFAULT_OUTLINE_COLOR
             val subtitleFont = SubtitleFontOption.fromPreference(prefs[subtitleFontKey()]).preferenceValue
             val subtitleOffset = prefs[subtitleOffsetKey()] ?: "Bottom"
             val subtitleStylized = prefs[subtitleStylizedKey()] ?: true
@@ -1064,6 +1109,7 @@ class SettingsViewModel @Inject constructor(
                 autoPlayNext = autoPlay,
                 seekThumbnailsEnabled = seekThumbnailsEnabled,
                 secondaryAudioLanguage = secondaryAudio,
+                customPosterTemplate = customPosterTemplate,
                 autoSourceFailover = autoSourceFailover,
                 externalPlayer = externalPlayer,
                 autoPlaySingleSource = autoPlaySingleSource,
@@ -1079,6 +1125,7 @@ class SettingsViewModel @Inject constructor(
                 guideRowCount = guideRowCount,
                 trailerInCards = trailerInCards,
                 netflixHomeStyle = netflixHomeStyle,
+                netflixHomeBackdrop = netflixHomeBackdrop,
                 watchlistOnHome = watchlistOnHome,
                 comingUpOnHome = comingUpOnHome,
                 showBudget = showBudget,
@@ -1092,6 +1139,7 @@ class SettingsViewModel @Inject constructor(
                 subtitleSize = subtitleSize,
                 subtitleColor = subtitleColor,
                 subtitleStyle = subtitleStyle,
+                subtitleOutlineColor = subtitleOutlineColor,
                 subtitleFont = subtitleFont,
                 subtitleOffset = subtitleOffset,
                 subtitleStylized = subtitleStylized,
@@ -1475,7 +1523,7 @@ class SettingsViewModel @Inject constructor(
             _uiState.value = _uiState.value.copy(
                 iptvSelectedPlaylistId = null,
                 iptvAvailableGroups = emptyList(),
-                iptvSelectedIsStalkerPortal = false,
+                iptvSelectedHasCatalogTabs = false,
                 iptvCategoryTab = StalkerCategoryTab.LIVE,
                 iptvStalkerVodCategories = emptyList(),
                 iptvStalkerSeriesCategories = emptyList(),
@@ -1490,12 +1538,21 @@ class SettingsViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(
             iptvSelectedPlaylistId = selectedPlaylistId,
             iptvAvailableGroups = emptyList(),
-            iptvSelectedIsStalkerPortal = _uiState.value.iptvStalkerPortals.any { it.id == selectedPlaylistId },
+            // Portals are known at once; an Xtream playlist (#1202) is
+            // confirmed below, once its login has been read from the link.
+            iptvSelectedHasCatalogTabs = _uiState.value.iptvStalkerPortals.any { it.id == selectedPlaylistId },
             iptvCategoryTab = StalkerCategoryTab.LIVE,
             iptvStalkerVodCategories = emptyList(),
             iptvStalkerSeriesCategories = emptyList(),
             iptvStalkerCategoriesLoaded = false
         )
+        viewModelScope.launch {
+            val hasTabs = runCatching { iptvRepository.hasCatalogCategoryTabs(selectedPlaylistId) }.getOrDefault(false)
+            if (_uiState.value.iptvSelectedPlaylistId == selectedPlaylistId &&
+                _uiState.value.iptvSelectedHasCatalogTabs != hasTabs) {
+                _uiState.value = _uiState.value.copy(iptvSelectedHasCatalogTabs = hasTabs)
+            }
+        }
         viewModelScope.launch {
             val groups = loadIptvGroupsForPlaylist(selectedPlaylistId)
             if (_uiState.value.iptvSelectedPlaylistId == selectedPlaylistId) {
@@ -1518,11 +1575,11 @@ class SettingsViewModel @Inject constructor(
         )
         val kind = tab.catalogKind() ?: return
         val portalId = _uiState.value.iptvSelectedPlaylistId.orEmpty()
-        if (portalId.isBlank() || !_uiState.value.iptvSelectedIsStalkerPortal) return
+        if (portalId.isBlank() || !_uiState.value.iptvSelectedHasCatalogTabs) return
 
         _uiState.value = _uiState.value.copy(isIptvStalkerCategoriesLoading = true)
         viewModelScope.launch {
-            val snapshot = runCatching { iptvRepository.stalkerCategories(portalId, kind) }
+            val snapshot = runCatching { iptvRepository.catalogCategories(portalId, kind) }
                 .getOrNull()
             // A slow portal response must not replace the newly selected tab.
             if (_uiState.value.iptvSelectedPlaylistId != portalId ||
@@ -2018,6 +2075,19 @@ class SettingsViewModel @Inject constructor(
             { state, value -> state.copy(externalPlayer = value) })
     }
 
+    /**
+     * Saves the custom poster template; blank turns it off. Returns false (and saves nothing)
+     * for a value that is not an http(s) URL with an id placeholder.
+     */
+    fun setCustomPosterTemplate(template: String): Boolean {
+        if (!canManage("appearance")) return false
+        val value = template.trim()
+        if (value.isNotEmpty() && !com.arflix.tv.util.CustomPosterTemplate.isValid(value)) return false
+        preferenceWriter.save(customPosterTemplateKey(), value, { it.customPosterTemplate },
+            { state, saved -> state.copy(customPosterTemplate = saved) })
+        return true
+    }
+
     fun setSecondaryAudioLanguage(language: String) {
         if (!canManage("playback")) return
         val value = language.trim().ifBlank { "Off" }
@@ -2291,6 +2361,27 @@ class SettingsViewModel @Inject constructor(
         preferenceWriter.save(netflixHomeStyleKey(), enabled, { it.netflixHomeStyle }, { state, value -> state.copy(netflixHomeStyle = value) })
     }
 
+    /** Home style on TV: the classic hero Home, the card Home with its banner, or the card Home over a full-screen hero. */
+    fun cycleHomeStyle() {
+        if (!canManage("appearance")) return
+        val state = _uiState.value
+        when (com.arflix.tv.ui.screens.home.TvHomeStyle.of(state.netflixHomeStyle, state.netflixHomeBackdrop).next()) {
+            com.arflix.tv.ui.screens.home.TvHomeStyle.CLASSIC -> setNetflixHomeStyle(false)
+            com.arflix.tv.ui.screens.home.TvHomeStyle.CARDS -> {
+                setNetflixHomeBackdrop(false)
+                setNetflixHomeStyle(true)
+            }
+            com.arflix.tv.ui.screens.home.TvHomeStyle.CARDS_HERO -> {
+                setNetflixHomeBackdrop(true)
+                setNetflixHomeStyle(true)
+            }
+        }
+    }
+
+    private fun setNetflixHomeBackdrop(enabled: Boolean) {
+        preferenceWriter.save(netflixHomeBackdropKey(), enabled, { it.netflixHomeBackdrop }, { state, value -> state.copy(netflixHomeBackdrop = value) })
+    }
+
     fun setWatchlistOnHome(enabled: Boolean) {
         if (!canManage("appearance")) return
         preferenceWriter.save(watchlistOnHomeKey(), enabled, { it.watchlistOnHome }, { state, value -> state.copy(watchlistOnHome = value) })
@@ -2326,6 +2417,17 @@ class SettingsViewModel @Inject constructor(
     fun setIptvFavoritesOnHome(enabled: Boolean) {
         if (!canManage("appearance")) return
         preferenceWriter.save(iptvFavoritesOnHomeKey(), enabled, { it.iptvFavoritesOnHome }, { state, value -> state.copy(iptvFavoritesOnHome = value) })
+        // Turning favorites on also brings the "Favorite TV" row back if it was removed
+        // in Catalogs; that removal otherwise keeps it off Home whatever this switch says.
+        if (enabled) {
+            viewModelScope.launch {
+                runCatching {
+                    catalogRepository.restorePreinstalledCatalog(
+                        com.arflix.tv.ui.screens.home.HomeViewModel.FAVORITE_TV_CATEGORY_ID
+                    )
+                }
+            }
+        }
     }
 
     fun setShowEpisodeRatings(enabled: Boolean) {
@@ -2438,8 +2540,13 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun cycleSubtitleStyle() {
-        val next = when (_uiState.value.subtitleStyle) { "Bold" -> "Normal"; "Normal" -> "Background"; else -> "Bold" }
+        val next = com.arflix.tv.ui.screens.player.SubtitleEdgeStyle.nextStyle(_uiState.value.subtitleStyle)
         preferenceWriter.save(subtitleStyleKey(), next, { it.subtitleStyle }, { state, value -> state.copy(subtitleStyle = value) })
+    }
+
+    fun cycleSubtitleOutlineColor() {
+        val next = com.arflix.tv.ui.screens.player.SubtitleEdgeStyle.nextOutlineColor(_uiState.value.subtitleOutlineColor)
+        preferenceWriter.save(subtitleOutlineColorKey(), next, { it.subtitleOutlineColor }, { state, value -> state.copy(subtitleOutlineColor = value) })
     }
 
     fun cycleSubtitleFont() {
@@ -4254,7 +4361,8 @@ class SettingsViewModel @Inject constructor(
             // Check legacy m3uUrl, multi-playlist entries, and Stalker portals
             val hasPlaylists = currentConfig.playlists.any { it.m3uUrl.isNotBlank() && it.enabled }
             val hasStalker = currentConfig.stalkerPortals.any { it.portalUrl.isNotBlank() }
-            if (currentConfig.m3uUrl.isBlank() && !hasStalker && !hasPlaylists) {
+            if (currentConfig.m3uUrl.isBlank() && !hasStalker && !hasPlaylists &&
+                iptvRepository.observeAddonLiveSources().first().isEmpty()) {
                 return@launch
             }
 
@@ -5028,10 +5136,10 @@ class SettingsViewModel @Inject constructor(
             if (!force) {
                 delay(350)
             }
-            var result = cloudSyncRepository.pushToCloud(force = force)
+            var result = cloudSyncRepository.pushToCloud(force = force, skipIfUnchanged = !force)
             if (result.isFailure) {
                 delay(1200)
-                result = cloudSyncRepository.pushToCloud(force = force)
+                result = cloudSyncRepository.pushToCloud(force = force, skipIfUnchanged = !force)
             }
 
             if (!silent && result.isSuccess) {

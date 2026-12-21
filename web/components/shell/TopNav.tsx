@@ -2,7 +2,7 @@
 import { useTranslation } from "@/lib/i18n";
 
 
-import { BadgeCheck, Bookmark, Home, Music2, Search, Settings, Tv, Youtube } from "lucide-react";
+import { ArrowRight, BadgeCheck, Bookmark, Home, LogIn, Music2, Search, Settings, Tv, Youtube } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useAppPick } from "@/lib/store";
 import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
@@ -16,6 +16,7 @@ import { useEntitlement } from "@/lib/entitlementContext";
 import { trialRemainingLabel } from "@/lib/entitlementPolicy";
 import { MembershipCheckout } from "./MembershipCheckout";
 import { screenTitle } from "@/lib/screenTitle";
+import { GUEST_SECTIONS } from "@/lib/guestBrowsing";
 import "@/app/topnav.css";
 
 const nav = [
@@ -27,9 +28,10 @@ const nav = [
   { id: "music", label: "Music", icon: Music2 }
 ] satisfies Array<{ id: NavSection; label: string; icon: typeof Home }>;
 
-export function TopNav() {
+/** `guest`: no account yet (guest browsing). Home and Search only, and Sign in in place of the profile and settings. */
+export function TopNav({ guest = false }: { guest?: boolean }) {
   const translateUi = useTranslation();
-  const { auth, view, section, setSection, switchProfile, activeProfile, profiles, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "activeProfile", "profiles", "avatarImages", "settings", "closeDetails", "selected");
+  const { auth, view, section, setSection, switchProfile, goToLogin, activeProfile, profiles, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "goToLogin", "activeProfile", "profiles", "avatarImages", "settings", "closeDetails", "selected");
   // Per-screen tab titles ("Home · ARVIO"), so history, tabs and screen
   // readers say where the user is.
   useEffect(() => {
@@ -48,7 +50,7 @@ export function TopNav() {
   const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
   const {origin: youtubeOrigin} = useSyncedYoutubeOrigin(auth?.userId,directfin.ownerId);
   const youtubeConfigured=directfin.preference.backend==='directfin'?!!directfin.client:!!youtubeOrigin;
-  const visibleNav = nav.filter((item) => (item.id !== "youtube" || (youtubeConfigured && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
+  const visibleNav = nav.filter((item) => guest ? GUEST_SECTIONS.includes(item.id) : (item.id !== "youtube" || (youtubeConfigured && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
   const navFocus = useRef<{ button: HTMLButtonElement; container: HTMLElement } | null>(null);
   const visibleNavKey = visibleNav.map((item) => item.id).join("|");
   const rememberNavFocus = (event: React.FocusEvent<HTMLButtonElement>) => {
@@ -108,12 +110,15 @@ export function TopNav() {
       <a className="skip-link" href="#main-content" onClick={skipToContent}>{translateUi("Skip to content")}</a>
       {/* Desktop/Tablet top bar: a banner landmark with the main navigation. */}
       <header ref={barRef} className={`sidebar ${scrolled ? "is-scrolled" : ""}`}>
-        <div className="profile-cluster">
+        {guest ? <div className="profile-cluster guest-brand">
+          <img src="/arvio-logo.svg" alt="" width="34" height="34" />
+          <img src="/arvio-wordmark.svg" alt="ARVIO" className="guest-wordmark" width="92" height="20" />
+        </div> : <div className="profile-cluster">
           <button type="button" className="brand" onClick={switchProfile} aria-label={translateUi("Switch profile")}>
             {activeProfile ? <ProfileAvatarVisual profile={activeProfile} avatarImages={avatarImages} /> : <img src="/arvio-logo.svg" alt="" />}
           </button>
           <span className="profile-name-text">{activeProfile?.name ?? ""}</span>
-        </div>
+        </div>}
         <nav aria-label={translateUi("ARVIO navigation")}>
           {visibleNav.map((item) => {
             const Icon = item.icon;
@@ -140,7 +145,8 @@ export function TopNav() {
           })}
         </nav>
         <div className="top-right">
-          {trialActive && (
+          {guest && <button type="button" className="guest-signin" onClick={goToLogin}>{translateUi("Sign in")} <ArrowRight size={16} aria-hidden /></button>}
+          {!guest && trialActive && (
             <MembershipCheckout
               className="trial-membership-link"
               entry="trial_nav"
@@ -150,7 +156,7 @@ export function TopNav() {
               <span>{translateUi("Keep Premium")}</span>
             </MembershipCheckout>
           )}
-          <button
+          {!guest && <button
             type="button"
             className={`settings-gear ${!selected && section === "settings" ? "is-active" : ""}`}
             onClick={() => {
@@ -161,7 +167,7 @@ export function TopNav() {
             aria-current={!selected && section === "settings" ? "page" : undefined}
           >
             <Settings size={26} />
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -172,7 +178,8 @@ export function TopNav() {
           <img src="/arvio-wordmark.svg" alt="ARVIO" className="mobile-wordmark" />
         </div>
         <div className="mobile-header-actions">
-          {trialActive && (
+          {guest && <button type="button" className="guest-signin" onClick={goToLogin}>{translateUi("Sign in")} <ArrowRight size={15} aria-hidden /></button>}
+          {!guest && trialActive && (
             <MembershipCheckout
               className="mobile-premium-link"
               iconOnly
@@ -182,7 +189,7 @@ export function TopNav() {
               <BadgeCheck size={20} />
             </MembershipCheckout>
           )}
-          <button
+          {!guest && <button
             type="button"
             className={`mobile-profile-btn ${!selected && view === "profiles" ? "is-active" : ""}`}
             onClick={switchProfile}
@@ -195,7 +202,7 @@ export function TopNav() {
                 <img src="/arvio-logo.svg" alt="" />
               )}
             </div>
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -221,8 +228,11 @@ export function TopNav() {
             </button>
           );
         })}
-        {/* Settings tab at bottom right */}
-        <button
+        {/* Settings tab at bottom right; guests get Sign in there instead. */}
+        {guest ? <button type="button" className="mobile-nav-item" onClick={goToLogin}>
+          <LogIn size={22} />
+          <span>{translateUi("Sign in")}</span>
+        </button> : <button
           type="button"
           className={`mobile-nav-item ${!selected && section === "settings" ? "is-active" : ""}`}
           aria-current={!selected && section === "settings" ? "page" : undefined}
@@ -234,7 +244,7 @@ export function TopNav() {
         >
           <Settings size={22} />
           <span>{translateUi("Settings")}</span>
-        </button>
+        </button>}
       </nav>
     </>
   );

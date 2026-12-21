@@ -279,7 +279,8 @@ fun AppBottomBar(
 
     val items = bottomBarItems.filter {
         if (it.route == "youtube") YoutubeNavigation.baseUrl.isNotBlank() && !KidsNavigation.hideYoutube
-        else com.arflix.tv.util.isNavigationSectionVisible(mobileNavigationSection(it.route), NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv)
+        else com.arflix.tv.util.isNavigationSectionVisible(mobileNavigationSection(it.route), NavigationVisibility.hiddenSections,
+            if (it.route == "tv") KidsNavigation.hideLiveTv else KidsNavigation.isKidsProfile)
     }
     // Music keeps playing on other screens; Music itself has its own mini player.
     val song by com.arflix.tv.music.MusicNowPlaying.song.collectAsState()

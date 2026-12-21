@@ -1,0 +1,395 @@
+diff --git a/README.md b/README.md
+index 21ced4b93466aa244bf02894375e25f5976239e4..f081aa5f5dcf7942bc65423a801c632dd9e9f147 100644
+--- a/README.md
++++ b/README.md
+@@ -12,8 +12,6 @@ A self-hosted cloud, account portal, web application, and private Android update
+ 
+ **[Get started](#quick-start)** · **[Features](#features)** · **[Configuration](#configuration-reference)** · **[Android releases](#build-and-distribute-the-android-app)** · **[Troubleshooting](#troubleshooting)**
+ 
+-  <a href="https://trendshift.io/repositories/28671?utm_source=repository-badge&amp;utm_medium=badge&amp;utm_campaign=badge-repository-28671" target="_blank" rel="noopener noreferrer"><picture><source media="(prefers-color-scheme: dark)" srcset="https://trendshift.io/api/badge/repositories/28671?theme=dark"><img src="https://trendshift.io/api/badge/repositories/28671" alt="#1 Repository Of The Day on GitHub Trending (Trendshift)" width="250" height="55"/></picture></a>
+-
+ </div>
+ 
+ > ***IMPORTANT***
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 3c8f39c8885c3ac4123d912f8e2436f2899d4fe6..cebe4ec77b430501795a17a77037b9d41660877a 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -59,6 +59,29 @@ val includeX86Abs = providers.gradleProperty("includeX86Abis")
+     .orNull
+     ?.toBooleanStrictOrNull() == true
+ 
++// Robolectric normally downloads its Android jars from Maven Central while the tests run, with
++// no retry: a single 429/5xx there failed whole test classes on CI (MusicPlaybackErrorTest, 7 Dec).
++// Gradle fetches them instead (retried, and kept in the cached Gradle home), and the tests run
++// Robolectric offline against that copy. Add a line here when a test asks for a new SDK level.
++// One configuration per jar: these are versions of the same module, and in a single
++// configuration Gradle's conflict resolution keeps only the newest (only sdk 33 arrived).
++val robolectricAndroidAll: List<Configuration> = listOf(
++    "9-robolectric-4913185-2-i4",   // sdk 28
++    "11-robolectric-6757853-i4",    // sdk 30
++    "12-robolectric-7732740-i4",    // sdk 31
++    "13-robolectric-9030017-i4",    // sdk 33
++    "14-robolectric-10818077-i4",   // sdk 34 (tests without an sdk in @Config)
++).map { version ->
++    configurations.create("robolectricAndroidAll${version.substringBefore('-')}") { isTransitive = false }.also {
++        dependencies.add(it.name, "org.robolectric:android-all-instrumented:$version")
++    }
++}
++val robolectricJarsDir = layout.buildDirectory.dir("robolectric-jars")
++val syncRobolectricJars = tasks.register<Sync>("syncRobolectricJars") {
++    robolectricAndroidAll.forEach { from(it) }
++    into(robolectricJarsDir)
++}
++
+ extensions.configure<ApplicationExtension> {
+     namespace = "com.arflix.tv"
+     compileSdk = 37
+@@ -164,6 +187,8 @@ extensions.configure<ApplicationExtension> {
+             // Explicit opt-in for privately built Play-flavor APKs, not public distribution.
+             buildConfigField("Boolean", "INVIDIOUS_GLOBAL_SEARCH_AVAILABLE",
+                 (providers.gradleProperty("privateInvidiousGlobalSearch").orNull == "true").toString())
++            // No data-sync foreground service on Play (needs a Play Console declaration).
++            buildConfigField("Boolean", "RECORDING_FOREGROUND_SERVICE", "false")
+         }
+         create("sideload") {
+             dimension = "distribution"
+@@ -179,6 +204,9 @@ extensions.configure<ApplicationExtension> {
+             buildConfigField("Boolean", "AUDIO_SYNC_AVAILABLE", "true")
+             buildConfigField("Boolean", "YOUTUBE_SEARCH_AVAILABLE", "true")
+             buildConfigField("Boolean", "INVIDIOUS_GLOBAL_SEARCH_AVAILABLE", "true")
++            buildConfigField("Boolean", "RECORDING_FOREGROUND_SERVICE", "true")
++            // Sideload keeps the original keep-everything R8 rules; Play optimizes app code.
++            proguardFile("proguard-sideload-keep.pro")
+         }
+     }
+ 
+diff --git a/app/src/main/kotlin/com/arflix/tv/ui/screens/player/PlayerScreen.kt b/app/src/main/kotlin/com/arflix/tv/ui/screens/player/PlayerScreen.kt
+index 7d690d77b71ef4aea3987dcc195fcaba8b1d7bf8..207cf544055965ac1b6296857e5b60b5dc993836 100644
+--- a/app/src/main/kotlin/com/arflix/tv/ui/screens/player/PlayerScreen.kt
++++ b/app/src/main/kotlin/com/arflix/tv/ui/screens/player/PlayerScreen.kt
+@@ -4029,8 +4029,13 @@ private fun PlayerScreenContent(args: PlayerScreenArgs, viewModel: PlayerViewMod
+         } else {
+             uiState.volumeBoostDb * 100
+         }
+-        val enhancer: android.media.audiofx.LoudnessEnhancer? =
+-            if (!uiState.audioEffectCompatibilityEnabled && targetGainMb > 0 && sessionId != C.AUDIO_SESSION_ID_UNSET) {
++        val enhancer: android.media.audiofx.AudioEffect? =
++            if (uiState.audioEffectCompatibilityEnabled) {
++                null
++            } else if (uiState.audioNormalization && sessionId != C.AUDIO_SESSION_ID_UNSET) {
++                // Leveling compresses loud peaks and lifts quiet dialogue (night audio).
++                com.arflix.tv.util.NightAudio.attach(sessionId, uiState.volumeBoostDb)
++            } else if (targetGainMb > 0 && sessionId != C.AUDIO_SESSION_ID_UNSET) {
+                 try {
+                     android.media.audiofx.LoudnessEnhancer(sessionId).apply {
+                         setTargetGain(targetGainMb)
+diff --git a/app/src/main/kotlin/com/arflix/tv/ui/screens/settings/SettingsScreen.kt b/app/src/main/kotlin/com/arflix/tv/ui/screens/settings/SettingsScreen.kt
+index adebad78798372852b295d5b754a13894dca75e2..0fc5beba27d16afafc6b810f1fde1d6f63655c8c 100644
+--- a/app/src/main/kotlin/com/arflix/tv/ui/screens/settings/SettingsScreen.kt
++++ b/app/src/main/kotlin/com/arflix/tv/ui/screens/settings/SettingsScreen.kt
+@@ -447,16 +447,15 @@ internal fun tvGeneralRowsForSection(section: String): List<Int> {
+             listOf(39, 9, 45, BILINGUAL_SUBTITLES_ROW)
+         "ai_subtitles" -> listOf(28, 29, 30, 31, 32, 33) + LIVE_AI_SUBS_ROWS
+         "playback" -> listOf(10, 11, SHOW_SOURCES_BEFORE_PLAY_ROW, HOME_SOURCE_PREFERENCE_ROW, AUTO_SOURCE_FAILOVER_ROW, EXTERNAL_PLAYER_ROW,
+-            12, 43, 44, AUTO_PLAY_SOURCE_TIMEOUT_ROW, 55) +
++            12, 43, 44, AUTO_PLAY_SOURCE_TIMEOUT_ROW, 55, P2P_TORRENTS_ROW) +
+             (if (com.arflix.tv.ui.screens.player.preview.SEEK_THUMBNAILS_AVAILABLE) listOf(SEEK_THUMBNAILS_ROW) else emptyList()) +
+             listOf(13, 14, 34, 37, 16, 15, 40, 27, AUDIO_EFFECT_COMPATIBILITY_ROW,
+-                VOD_BUFFER_ROW, LIVE_BUFFER_ROW, 53, 54, 60)
++                VOD_BUFFER_ROW, LIVE_BUFFER_ROW, LIVE_TIMESHIFT_ROW, ADDON_PUBLIC_GUIDE_ROW, 53, 54, 60, STORAGE_ROW)
+         // Keep the TV navigation toggle visible for kids; disable it until a parent
+         // enables Live TV on that profile. Music and News remain adult-only.
+-        "appearance" -> listOf(17, 49, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57, 58, 59) +
+-            (if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(MUSIC_TAB_ROW))
++        "appearance" -> listOf(17, CUSTOM_POSTER_ROW, 49, HOME_BILLBOARD_ROW, 50, 18, 20, 21, 24, 23, 22, 41, 46, 36, 47, 56, 57, 58, 59)
+         "news" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(NEWS_TAB_ROW, 62, 63)
+-        "music" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(MUSIC_PHONE_TAB_ROW, MUSIC_SOURCES_ROW, MUSIC_CACHE_ROW)
++        "music" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(MUSIC_TAB_ROW, MUSIC_PHONE_TAB_ROW, MUSIC_SOURCES_ROW, MUSIC_CACHE_ROW)
+         "youtube" -> if (com.arflix.tv.ui.components.KidsNavigation.isKidsProfile) emptyList() else listOf(YOUTUBE_SETUP_ROW, SPONSORBLOCK_SETUP_ROW)
+         "profiles" -> listOf(19)
+         "network" -> listOf(25, 26, 35)
+@@ -7789,7 +7788,7 @@ private fun TvGeneralSettingsRows(
+         tvGeneralRowsForSection(section).forEachIndexed { localIndex, rowId ->
+             if (localIndex > 0) Spacer(modifier = Modifier.height(10.dp))
+             when (rowId) {
+-                in 56..58, NEWS_TAB_ROW, MUSIC_TAB_ROW, MUSIC_PHONE_TAB_ROW -> {
++                in 56..58, NEWS_TAB_ROW, MUSIC_TAB_ROW, MUSIC_PHONE_TAB_ROW -> SettingsRecomposeScope {
+                     val navigationSection = navigationSectionForRow(rowId)
+                     val needsParentApproval = navigationSection == "tv" && liveTvRequiresParentApproval
+                     SettingsToggleRow(
+@@ -7807,14 +7806,14 @@ private fun TvGeneralSettingsRows(
+                     isFocused = focusedIndex == localIndex, onClick = onNewsTopicsClick, modifier = Modifier.settingsFocusSlot(localIndex)) }
+                 63 -> SettingsRecomposeScope { SettingsRow(icon = Icons.Default.Newspaper, title = stringResource(R.string.news_sources_section),
+                     subtitle = stringResource(R.string.news_sources_desc), value = newsSourcesSummary,
+-                    isFocused = focusedIndex == localIndex, onClick = onNewsSourcesClick, modifier = Modifier.settingsFocusSlot(localIndex))
++                    isFocused = focusedIndex == localIndex, onClick = onNewsSourcesClick, modifier = Modifier.settingsFocusSlot(localIndex)) }
+                 YOUTUBE_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.youtube_settings),
+                     subtitle = stringResource(R.string.youtube_setup_hint), value = null,
+                     isFocused = focusedIndex == localIndex, onClick = onYoutubeSetupClick, modifier = Modifier.settingsFocusSlot(localIndex))
+                 SPONSORBLOCK_SETUP_ROW -> SettingsRow(icon = Icons.Default.PlayArrow, title = stringResource(R.string.invidious_sponsorblock_settings),
+                     subtitle = stringResource(R.string.invidious_sponsorblock_hint), value = null,
+                     isFocused = focusedIndex == localIndex, onClick = onSponsorSetupClick, modifier = Modifier.settingsFocusSlot(localIndex))
+-                MUSIC_SOURCES_ROW -> SettingsRow(icon = Icons.Default.LibraryMusic, title = stringResource(R.string.music_sources_title),
++                MUSIC_SOURCES_ROW -> SettingsRecomposeScope { SettingsRow(icon = Icons.Default.LibraryMusic, title = stringResource(R.string.music_sources_title),
+                     subtitle = stringResource(R.string.music_sources_desc), value = musicSourcesSummary,
+                     isFocused = focusedIndex == localIndex, onClick = onMusicSourcesClick, modifier = Modifier.settingsFocusSlot(localIndex)) }
+                 MUSIC_CACHE_ROW -> SettingsRecomposeScope { SettingsRow(icon = Icons.Default.Delete, title = stringResource(R.string.music_cache_clear),
+@@ -7896,20 +7895,20 @@ private fun TvGeneralSettingsRows(
+                     isFocused = focusedIndex == localIndex,
+                     onClick = onBilingualSubtitlesClick,
+                     modifier = Modifier.settingsFocusSlot(localIndex)
+-                )
+-                10 -> SettingsToggleRow(stringResource(R.string.auto_play_next_title), stringResource(R.string.auto_play_desc), autoPlayNext, focusedIndex == localIndex, onAutoPlayToggle, Modifier.settingsFocusSlot(localIndex))
+-                11 -> SettingsToggleRow(stringResource(R.string.autoplay), stringResource(R.string.autoplay_desc), autoPlaySingleSource, focusedIndex == localIndex, onAutoPlaySingleSourceToggle, Modifier.settingsFocusSlot(localIndex))
+-                HOME_SOURCE_PREFERENCE_ROW -> SettingsRow(Icons.Default.List, stringResource(R.string.home_source_preference), stringResource(R.string.home_source_preference_desc), stringResource(homeSourcePreferenceLabel(homeSourcePreference)), focusedIndex == localIndex, onHomeSourcePreferenceClick, Modifier.settingsFocusSlot(localIndex))
+-                SHOW_SOURCES_BEFORE_PLAY_ROW -> SettingsToggleRow(stringResource(R.string.show_sources_before_play), stringResource(R.string.show_sources_before_play_desc), showSourcesBeforePlay, focusedIndex == localIndex, onShowSourcesBeforePlayToggle, Modifier.settingsFocusSlot(localIndex))
+-                12 -> SettingsRow(Icons.Default.HighQuality, stringResource(R.string.auto_play_min_quality), stringResource(R.string.auto_play_quality_desc), autoPlayMinQuality, focusedIndex == localIndex, onAutoPlayMinQualityClick, Modifier.settingsFocusSlot(localIndex))
+-                43 -> SettingsRow(Icons.Default.HighQuality, stringResource(R.string.auto_play_max_quality), "", autoPlayMaxQuality, focusedIndex == localIndex, onAutoPlayMaxQualityClick, Modifier.settingsFocusSlot(localIndex))
+-                44 -> SettingsRow(Icons.Default.Storage, stringResource(R.string.auto_play_max_size), "", if (autoPlayMaxSizeGb == 0) stringResource(R.string.autoplay_unlimited) else "$autoPlayMaxSizeGb GB", focusedIndex == localIndex, onAutoPlayMaxSizeClick, Modifier.settingsFocusSlot(localIndex))
+-                AUTO_PLAY_SOURCE_TIMEOUT_ROW -> SettingsRow(Icons.Default.Schedule, stringResource(R.string.auto_play_source_timeout), stringResource(R.string.auto_play_source_timeout_desc), autoPlaySourceTimeout, focusedIndex == localIndex, onAutoPlaySourceTimeoutClick, Modifier.settingsFocusSlot(localIndex))
+-                13 -> SettingsToggleRow(stringResource(R.string.trailer_auto_play), stringResource(R.string.trailer_desc), trailerAutoPlay, focusedIndex == localIndex, onTrailerAutoPlayToggle, Modifier.settingsFocusSlot(localIndex))
+-                14 -> SettingsToggleRow(stringResource(R.string.trailer_sound), stringResource(R.string.trailer_sound_desc), trailerSoundEnabled, focusedIndex == localIndex, onTrailerSoundEnabledToggle, Modifier.settingsFocusSlot(localIndex))
+-                15 -> SettingsRow(Icons.Default.Movie, stringResource(R.string.frame_rate), stringResource(R.string.frame_rate_desc), frameRateMatchingMode, focusedIndex == localIndex, onFrameRateMatchingClick, Modifier.settingsFocusSlot(localIndex))
+-                16 -> SettingsRow(Icons.Default.HighQuality, stringResource(R.string.quality_filters), stringResource(R.string.quality_filters_desc), qualityFilterValue, focusedIndex == localIndex, onQualityFiltersClick, Modifier.settingsFocusSlot(localIndex))
+-                17 -> SettingsRow(
++                ) }
++                10 -> SettingsRecomposeScope { SettingsToggleRow(stringResource(R.string.auto_play_next_title), stringResource(R.string.auto_play_desc), autoPlayNext, focusedIndex == localIndex, onAutoPlayToggle, Modifier.settingsFocusSlot(localIndex)) }
++                11 -> SettingsRecomposeScope { SettingsToggleRow(stringResource(R.string.autoplay), stringResource(R.string.autoplay_desc), autoPlaySingleSource, focusedIndex == localIndex, onAutoPlaySingleSourceToggle, Modifier.settingsFocusSlot(localIndex)) }
++                HOME_SOURCE_PREFERENCE_ROW -> SettingsRecomposeScope { SettingsRow(Icons.Default.List, stringResource(R.string.home_source_preference), stringResource(R.string.home_source_preference_desc), stringResource(homeSourcePreferenceLabel(homeSourcePreference)), focusedIndex == localIndex, onHomeSourcePreferenceClick, Modifier.settingsFocusSlot(localIndex)) }
++                SHOW_SOURCES_BEFORE_PLAY_ROW -> SettingsRecomposeScope { SettingsToggleRow(stringResource(R.string.show_sources_before_play), stringResource(R.string.show_sources_before_play_desc), showSourcesBeforePlay, focusedIndex == localIndex, onShowSourcesBeforePlayToggle, Modifier.settingsFocusSlot(localIndex)) }
++                AUTO_PLAY_SOURCE_TIMEOUT_ROW -> SettingsRecomposeScope { SettingsRow(Icons.Default.Schedule, stringResource(R.string.auto_play_source_timeout), stringResource(R.string.auto_play_source_timeout_desc), autoPlaySourceTimeout, focusedIndex == localIndex, onAutoPlaySourceTimeoutClick, Modifier.settingsFocusSlot(localIndex)) }
++                12 -> SettingsRecomposeScope { SettingsRow(Icons.Default.HighQuality, stringResource(R.string.auto_play_min_quality), stringResource(R.string.auto_play_quality_desc), autoPlayMinQuality, focusedIndex == localIndex, onAutoPlayMinQualityClick, Modifier.settingsFocusSlot(localIndex)) }
++                43 -> SettingsRecomposeScope { SettingsRow(Icons.Default.HighQuality, stringResource(R.string.auto_play_max_quality), "", autoPlayMaxQuality, focusedIndex == localIndex, onAutoPlayMaxQualityClick, Modifier.settingsFocusSlot(localIndex)) }
++                44 -> SettingsRecomposeScope { SettingsRow(Icons.Default.Storage, stringResource(R.string.auto_play_max_size), "", if (autoPlayMaxSizeGb == 0) stringResource(R.string.autoplay_unlimited) else "$autoPlayMaxSizeGb GB", focusedIndex == localIndex, onAutoPlayMaxSizeClick, Modifier.settingsFocusSlot(localIndex)) }
++                13 -> SettingsRecomposeScope { SettingsToggleRow(stringResource(R.string.trailer_auto_play), stringResource(R.string.trailer_desc), trailerAutoPlay, focusedIndex == localIndex, onTrailerAutoPlayToggle, Modifier.settingsFocusSlot(localIndex)) }
++                14 -> SettingsRecomposeScope { SettingsToggleRow(stringResource(R.string.trailer_sound), stringResource(R.string.trailer_sound_desc), trailerSoundEnabled, focusedIndex == localIndex, onTrailerSoundEnabledToggle, Modifier.settingsFocusSlot(localIndex)) }
++                15 -> SettingsRecomposeScope { SettingsRow(Icons.Default.Movie, stringResource(R.string.frame_rate), stringResource(R.string.frame_rate_desc), frameRateMatchingMode, focusedIndex == localIndex, onFrameRateMatchingClick, Modifier.settingsFocusSlot(localIndex)) }
++                16 -> SettingsRecomposeScope { SettingsRow(Icons.Default.HighQuality, stringResource(R.string.quality_filters), stringResource(R.string.quality_filters_desc), qualityFilterValue, focusedIndex == localIndex, onQualityFiltersClick, Modifier.settingsFocusSlot(localIndex)) }
++                17 -> SettingsRecomposeScope { SettingsRow(
+                     icon = Icons.Default.Widgets,
+                     title = stringResource(R.string.card_layout),
+                     subtitle = stringResource(
+@@ -7966,7 +7965,7 @@ private fun TvGeneralSettingsRows(
+                     isFocused = focusedIndex == localIndex,
+                     onClick = onVolumeBoostClick,
+                     modifier = Modifier.settingsFocusSlot(localIndex)
+-                )
++                ) }
+                 AUDIO_EFFECT_COMPATIBILITY_ROW -> SettingsToggleRow(
+                     stringResource(R.string.audio_effect_compatibility_mode),
+                     stringResource(R.string.audio_effect_compatibility_desc),
+@@ -7975,8 +7974,8 @@ private fun TvGeneralSettingsRows(
+                     onAudioEffectCompatibilityToggle,
+                     Modifier.settingsFocusSlot(localIndex)
+                 )
+-                28 -> SettingsToggleRow(stringResource(R.string.ai_subtitle_translation_title), stringResource(R.string.ai_subtitle_translation_desc), subtitleAiEnabled, focusedIndex == localIndex, onSubtitleAiEnabledToggle, Modifier.settingsFocusSlot(localIndex))
+-                29 -> SettingsRow(
++                28 -> SettingsRecomposeScope { SettingsToggleRow(stringResource(R.string.ai_subtitle_translation_title), stringResource(R.string.ai_subtitle_translation_desc), subtitleAiEnabled, focusedIndex == localIndex, onSubtitleAiEnabledToggle, Modifier.settingsFocusSlot(localIndex)) }
++                29 -> SettingsRecomposeScope { SettingsRow(
+                     icon = Icons.Default.AutoAwesome,
+                     title = stringResource(R.string.ai_model_title),
+                     subtitle = stringResource(R.string.ai_model_desc),
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index dc8ed32633960cd52ac2a3dbb6f5af8b1a7e0185..d66cdb37a99872e8de257eb09319c9a6d44602bf 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -2316,4 +2316,84 @@
+     <string name="home_source_prefer_local">Prefer local sources</string>
+     <string name="home_source_equal">Treat all sources equally</string>
+     <string name="home_source_configured">Follow search mode</string>
++    <string name="usenet_title">Usenet</string>
++    <string name="usenet_settings_desc">Stream NZBs from your own Usenet provider and indexers</string>
++    <string name="usenet_intro">Add your Usenet provider and at least one Newznab indexer. Movies and episodes then list Usenet releases under Sources, and ARVIO streams them straight from your provider: playback starts after a few articles, not after a full download.</string>
++    <string name="usenet_enabled">Show Usenet releases in Sources</string>
++    <string name="usenet_provider">Usenet provider</string>
++    <string name="usenet_provider_not_set">No provider set up</string>
++    <string name="usenet_provider_help">The news server from your Usenet provider\'s account page. SSL normally uses port 563 (or 443), plain connections port 119. Use about as many connections as your plan allows; 8 to 20 is plenty for 4K.</string>
++    <string name="usenet_set_up">Set up</string>
++    <string name="usenet_edit">Edit</string>
++    <string name="usenet_connections_count">%1$d connections</string>
++    <string name="usenet_test_connection">Test connection</string>
++    <string name="usenet_checking">Checking…</string>
++    <string name="usenet_check_ok">Working</string>
++    <string name="usenet_indexers">Indexers (Newznab)</string>
++    <string name="usenet_add_indexer">Add indexer</string>
++    <string name="usenet_edit_indexer">Edit indexer</string>
++    <string name="usenet_indexer_help">The indexer\'s address and your API key, both on the indexer\'s profile or API page. Any Newznab-compatible indexer works.</string>
++    <string name="usenet_indexer_remove_hint">To remove this indexer, empty the URL and save.</string>
++    <string name="usenet_label_host">Server</string>
++    <string name="usenet_label_port">Port</string>
++    <string name="usenet_label_connections">Connections</string>
++    <string name="usenet_connections_help">How many connections ARVIO may open at once</string>
++    <string name="usenet_label_ssl">Use SSL</string>
++    <string name="usenet_label_indexer_name">Name</string>
++    <string name="usenet_label_indexer_url">Indexer URL</string>
++    <string name="usenet_label_api_key">API key</string>
++    <string name="usenet_note_supported">Plays plain video posts and uncompressed (stored) RAR sets. Password-protected or compressed archives can\'t be streamed, and missing articles are not repaired; pick another release if one fails.</string>
++    <string name="subtitle_outline_color">Outline color</string>
++    <string name="subtitle_outline_color_desc">Color of the outline around subtitle text (Bold and Outline styles)</string>
++    <string name="settings_value_outline">Outline</string>
++    <string name="settings_value_black">Black</string>
++    <string name="settings_value_gray">Gray</string>
++    <string name="get_started_title">Add a source to start watching</string>
++    <string name="get_started_body">ARVIO is a player: it comes without channels, films or series. Add your own source and everything plays right here.</string>
++    <string name="get_started_iptv_title">TV channels (IPTV)</string>
++    <string name="get_started_iptv_desc">Add an M3U playlist, Xtream Codes login or Stalker portal</string>
++    <string name="get_started_addons_title">Addons</string>
++    <string name="get_started_addons_desc">Install a streaming addon from its link</string>
++    <string name="get_started_server_title">Home server</string>
++    <string name="get_started_server_desc">Connect Plex, Jellyfin or Emby</string>
++    <string name="get_started_footer">You can always change this later in Settings.</string>
++    <string name="get_started_later">Later</string>
++    <string name="settings_discard_changes_title">Discard your changes?</string>
++    <string name="settings_keep_editing">Keep editing</string>
++    <string name="settings_discard">Discard</string>
++    <string name="player_audio_sync_action">Sync to Audio</string>
++    <string name="player_audio_sync_stop">Stop audio sync</string>
++    <string name="player_audio_sync_action_hint">Time the selected online subtitle using the audio</string>
++    <string name="player_audio_sync_unavailable">Audio sync is not available in this build</string>
++    <string name="player_audio_sync_pick_external">Select an online text subtitle first</string>
++    <string name="player_audio_sync_no_match">Audio sync could not confirm the timing; the subtitle keeps its own timing</string>
++    <string name="player_audio_sync_stopped">Audio sync stopped</string>
++    <string name="home_billboard_kind_team">Your team</string>
++    <string name="home_billboard_kind_news">News</string>
++    <string name="home_billboard_kind_new_episode">New episode</string>
++    <string name="home_billboard_kind_watchlist">From your watchlist</string>
++    <string name="home_billboard_kind_popular">Popular today</string>
++    <string name="home_billboard_continue">Continue</string>
++    <string name="home_billboard_live">LIVE</string>
++    <string name="home_billboard_today_at">Today %1$s</string>
++    <string name="home_billboard_tomorrow_at">Tomorrow %1$s</string>
++    <string name="home_billboard_watch_live">Watch live</string>
++    <string name="home_billboard_open_sports">Open in Sports</string>
++    <string name="home_billboard_read">Read story</string>
++    <string name="home_billboard_hint_browse">◀ ▶ More</string>
++    <string name="home_billboard_hint_info">Hold OK: more info</string>
++    <string name="home_billboard_hint_trailer">☰ Trailer</string>
++    <string name="home_billboard_setting">Home banner</string>
++    <string name="home_billboard_setting_desc">What the big banner on Home shows, and in which order</string>
++    <string name="home_billboard_dialog_desc">Switch each kind on or off and set the order. Left and right on the banner browse through them.</string>
++    <string name="home_billboard_move_up">Up</string>
++    <string name="home_billboard_move_down">Down</string>
++    <string name="home_billboard_watch">Watch</string>
++    <string name="addon_public_guide">Guide for add-on channels</string>
++    <string name="addon_public_guide_desc">Fills in the TV guide of add-on channels that have none, from a free public guide for their country. Your own guides always come first.</string>
++    <string name="custom_poster_template">Custom posters</string>
++    <string name="custom_poster_template_desc">Use your own poster service for title cards</string>
++    <string name="custom_poster_template_help">Poster URL template. Placeholders: {type} (movie/series), {shape} (poster/landscape), {id} or {tmdb} (TMDB id), {imdb} (IMDb id), {tmdbtype} (movie/tv). TMDB artwork is used when a poster is missing. Leave blank to turn off.</string>
++    <string name="custom_poster_template_invalid">Enter an http(s) URL that contains {id}, {tmdb} or {imdb}.</string>
++    <string name="custom_poster_template_off">Off</string>
+ </resources>
+diff --git a/app/src/test/kotlin/com/arflix/tv/ui/components/NavigationVisibilityTest.kt b/app/src/test/kotlin/com/arflix/tv/ui/components/NavigationVisibilityTest.kt
+index cc4a7cde84862c25afbbdf9707341e9f5d2898d2..0ff48eb04b332c1c3c717d938cee9718c4e3fb69 100644
+--- a/app/src/test/kotlin/com/arflix/tv/ui/components/NavigationVisibilityTest.kt
++++ b/app/src/test/kotlin/com/arflix/tv/ui/components/NavigationVisibilityTest.kt
+@@ -117,8 +117,10 @@ class NavigationVisibilityTest {
+         assertFalse(appearance.contains(YOUTUBE_SETUP_ROW))
+         assertFalse(appearance.contains(SPONSORBLOCK_SETUP_ROW))
+         assertEquals(listOf(YOUTUBE_SETUP_ROW, SPONSORBLOCK_SETUP_ROW), tvGeneralRowsForSection("youtube"))
+-        // Rows 59 and then 68 (Music tab) were appended after the existing appearance slots.
+-        assertEquals(listOf(56, 57, 58, 59, 68), appearance.takeLast(5))
++        // Row 59 was appended after the existing appearance slots; the Music tab switch (68) moved
++        // to the Music section.
++        assertEquals(listOf(56, 57, 58, 59), appearance.takeLast(4))
++        assertFalse(appearance.contains(68))
+         // The News switch opens its own section, followed by the topics and sources pickers.
+         assertEquals(listOf(61, 62, 63), tvGeneralRowsForSection("news"))
+         assertEquals(listOf("search", "watchlist", "tv", "news", "music"), listOf(56, 57, 58, 61, 68).map(::navigationSectionForRow))
+diff --git a/github-arvio-workflows/workflows/build-check.yml b/github-arvio-workflows/workflows/build-check.yml
+index a7ea9d35e0360ee87a975c427c3ea4104489b0fc..5f669d38055c59f82a7035775fdd333ee991eed3 100644
+--- a/github-arvio-workflows/workflows/build-check.yml
++++ b/github-arvio-workflows/workflows/build-check.yml
+@@ -5,11 +5,6 @@ on:
+     branches:
+       - main
+   workflow_dispatch:
+-    inputs:
+-      play_bundle:
+-        description: "Also build the signed Google Play bundle (AAB)"
+-        type: boolean
+-        default: false
+ 
+ concurrency:
+   group: build-check-${{ github.ref }}
+@@ -81,10 +76,6 @@ jobs:
+       - name: Compile and test
+         run: ./gradlew testSideloadDebugUnitTest --no-daemon -PpartnerManagement=true
+ 
+-      # Separate Gradle run: compiling both flavors in one JVM runs out of heap.
+-      - name: Compile Play flavor
+-        run: ./gradlew compilePlayDebugKotlin --no-daemon -PpartnerManagement=true
+-
+   signed-apk:
+     name: Build signed test APK
+     if: github.event_name == 'workflow_dispatch' || github.event.pull_request.head.repo.full_name == github.repository
+diff --git a/web/components/shell/AppShell.tsx b/web/components/shell/AppShell.tsx
+index eab2df68d81b8d3742b3a5beb06bc2adcf9ede42..fa474b34342f847e6df96152641f52ea6ff44aae 100644
+--- a/web/components/shell/AppShell.tsx
++++ b/web/components/shell/AppShell.tsx
+@@ -142,7 +142,7 @@ const ShellOverlays = memo(function ShellOverlays() {
+ });
+ 
+ export function AppShell() {
+-  const { auth, goToLogin, signOut, view, section, setSection, settings, selected, activeStream, activeChannel, activeProfile, closePlayer } = useAppPick("auth", "goToLogin", "signOut", "view", "section", "setSection", "settings", "selected", "activeStream", "activeChannel", "activeProfile", "closePlayer");
++  const { auth, goToLogin, signOut, view, section, setSection, settings, selected, activeStream, activeChannel, activeProfile, profiles, selectProfile, closePlayer } = useAppPick("auth", "goToLogin", "signOut", "view", "section", "setSection", "settings", "selected", "activeStream", "activeChannel", "activeProfile", "profiles", "selectProfile", "closePlayer");
+   const kidsProfile = activeProfile?.isKidsProfile === true;
+   const canOpenLiveTv = canProfileOpenLiveTv(activeProfile);
+   const canOpenYoutube = canProfileOpenYoutube(activeProfile);
+diff --git a/web/components/shell/TopNav.tsx b/web/components/shell/TopNav.tsx
+index d66b2390e176a59032f1a1c5c7f7ccb156e62d14..bc530d61f1cdc2af78e5729aa4c5eaaf73fc3506 100644
+--- a/web/components/shell/TopNav.tsx
++++ b/web/components/shell/TopNav.tsx
+@@ -2,7 +2,7 @@
+ import { useTranslation } from "@/lib/i18n";
+ 
+ 
+-import { BadgeCheck, Bookmark, Home, Music2, Search, Settings, Tv, Youtube } from "lucide-react";
++import { ArrowRight, BadgeCheck, Bookmark, Home, LogIn, Music2, Search, Settings, Tv, Youtube } from "lucide-react";
+ import { useEffect, useRef, useState } from "react";
+ import { useAppPick } from "@/lib/store";
+ import { canProfileOpenLiveTv } from "@/lib/kidsLiveTv";
+@@ -31,7 +31,7 @@ const nav = [
+ /** `guest`: no account yet (guest browsing). Home and Search only, and Sign in in place of the profile and settings. */
+ export function TopNav({ guest = false }: { guest?: boolean }) {
+   const translateUi = useTranslation();
+-  const { auth, view, section, setSection, switchProfile, activeProfile, profiles, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "activeProfile", "profiles", "avatarImages", "settings", "closeDetails", "selected");
++  const { auth, view, section, setSection, switchProfile, goToLogin, activeProfile, profiles, avatarImages, settings, closeDetails, selected } = useAppPick("auth", "view", "section", "setSection", "switchProfile", "goToLogin", "activeProfile", "profiles", "avatarImages", "settings", "closeDetails", "selected");
+   // Per-screen tab titles ("Home · ARVIO"), so history, tabs and screen
+   // readers say where the user is.
+   useEffect(() => {
+@@ -50,7 +50,7 @@ export function TopNav({ guest = false }: { guest?: boolean }) {
+   const directfin=useDirectfinPreference(auth?.userId,activeProfile,profiles);
+   const {origin: youtubeOrigin} = useSyncedYoutubeOrigin(auth?.userId,directfin.ownerId);
+   const youtubeConfigured=directfin.preference.backend==='directfin'?!!directfin.client:!!youtubeOrigin;
+-  const visibleNav = nav.filter((item) => (item.id !== "youtube" || (youtubeConfigured && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
++  const visibleNav = nav.filter((item) => guest ? GUEST_SECTIONS.includes(item.id) : (item.id !== "youtube" || (youtubeConfigured && canProfileOpenYoutube(activeProfile))) && navigationSectionVisible(item.id, settings.hiddenNavigationSections, activeProfile?.isKidsProfile === true, canProfileOpenLiveTv(activeProfile), canProfileOpenYoutube(activeProfile)));
+   const navFocus = useRef<{ button: HTMLButtonElement; container: HTMLElement } | null>(null);
+   const visibleNavKey = visibleNav.map((item) => item.id).join("|");
+   const rememberNavFocus = (event: React.FocusEvent<HTMLButtonElement>) => {
+diff --git a/web/lib/store/refresh.ts b/web/lib/store/refresh.ts
+index d1f852c05987c020fa279b64c1e28ae0833eb97d..bf1844b282dc915e7caa93c2785a53e1abefabe3 100644
+--- a/web/lib/store/refresh.ts
++++ b/web/lib/store/refresh.ts
+@@ -114,20 +114,7 @@ export function useRefreshData(store: StoreCore) {
+               if (!isCurrent()) return;
+             }
+           } else {
+-            // A browser-rotated token that is newer than the cloud copy stays; it is republished below.
+-            const chosenTrakt = chooseTraktToken(traktClient.token, cloudTracking.traktToken);
+-            const keepsLocalTrakt = Boolean(chosenTrakt) && chosenTrakt === traktClient.token && chosenTrakt !== cloudTracking.traktToken;
+-            traktClient.setToken(chosenTrakt);
+-            if (keepsLocalTrakt && chosenTrakt) {
+-              void saveCloudTrackingSelection(authClient, profileId, {
+-                provider: "TRAKT",
+-                traktToken: chosenTrakt,
+-                simklToken: simklClient.token,
+-                mdbListApiKey: mdblistClient.key,
+-                trackingPreferences: loadTrackingPreferences(profileId),
+-                changedDomains: ["trakt"]
+-              }).catch(() => undefined);
+-            }
++            // The Trakt login stays this browser's own: the cloud never supplies or replaces it.
+             if (!config.selfHosted && !simklClient.isV2Connected) simklClient.setToken(cloudTracking.simklToken);
+             mdblistClient.setKey(cloudTracking.mdbListApiKey);
+             if (cloudTracking.mdbListAccessToken) {

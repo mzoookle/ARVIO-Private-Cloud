@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 export const normalize = text => text.trim().toLowerCase().replace(/…/g, '...');
-export const neutral = new Set(['ARVIO','ARVIO Web Premium','Android:','DASH','E','HLS','Infuse','MPEG-TS','S','Simkl','TV (IPTV)','Telegram','TheSportsDB','VLC','VS','iOS / iPadOS:','s','vlc-setup.bat (Windows)','vlc-setup.sh (Linux)','{value0} x {value1}','{value0}m','••••••••','+1 650 555 1234','00:1A:79:00:00:00']);
+export const neutral = new Set(['ARVIO','ARVIO Web Premium','Android:','DASH','E','HLS','Infuse','MPEG-TS','Movento','S','Simkl','TV (IPTV)','Telegram','TheSportsDB','VLC','VS','iOS / iPadOS:','s','vlc-setup.bat (Windows)','vlc-setup.sh (Linux)','{value0} x {value1}','{value0}m','••••••••','+1 650 555 1234','00:1A:79:00:00:00']);
 export function isNeutral(text) {
   // Backend names are product identifiers, not translatable interface phrases.
   if (text === 'Jellyfin / Silo' || text === 'Directfin' || text === 'Invidious') return true;
