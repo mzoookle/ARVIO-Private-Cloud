@@ -45,6 +45,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import com.arflix.tv.util.settingsDataStore
+import com.arflix.tv.util.profilesDataStore
+import com.arflix.tv.data.repository.effectiveSettingsDataStore
+import com.arflix.tv.ui.components.CustomPosters
+import com.arflix.tv.util.CustomPosterTemplate
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
@@ -59,22 +66,36 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
 
     @Inject
     lateinit var workerFactory: HiltWorkerFactory
+    // Everything below is injected as dagger.Lazy and first resolved on a background thread.
+    // Hilt injects these fields inside super.onCreate() on the main thread, so eager
+    // injection built the whole repository graph (cloud sync, Telegram, IPTV, Gson, Ktor)
+    // there on every process start, including starts for a WorkManager job or a
+    // TIME_SET broadcast. That was the main source of startup ANRs on Google Play.
     @Inject
-    lateinit var profileManager: ProfileManager
+    lateinit var profileManagerLazy: dagger.Lazy<ProfileManager>
     @Inject
-    lateinit var authRepository: AuthRepository
+    lateinit var authRepositoryLazy: dagger.Lazy<AuthRepository>
     @Inject
-    lateinit var cloudSyncRepository: CloudSyncRepository
+    lateinit var cloudSyncRepositoryLazy: dagger.Lazy<CloudSyncRepository>
     @Inject
-    lateinit var cloudSyncCoordinator: CloudSyncCoordinator
+    lateinit var cloudSyncCoordinatorLazy: dagger.Lazy<CloudSyncCoordinator>
     @Inject
-    lateinit var realtimeSyncManager: RealtimeSyncManager
+    lateinit var realtimeSyncManagerLazy: dagger.Lazy<RealtimeSyncManager>
     @Inject
-    lateinit var watchlistRepository: WatchlistRepository
+    lateinit var watchlistRepositoryLazy: dagger.Lazy<WatchlistRepository>
     @Inject
-    lateinit var appUsageAnalyticsRepository: AppUsageAnalyticsRepository
+    lateinit var appUsageAnalyticsRepositoryLazy: dagger.Lazy<AppUsageAnalyticsRepository>
     @Inject
-    lateinit var kidsStarterCatalogs: com.arflix.tv.data.repository.KidsStarterCatalogs
+    lateinit var kidsStarterCatalogsLazy: dagger.Lazy<com.arflix.tv.data.repository.KidsStarterCatalogs>
+
+    private val profileManager get() = profileManagerLazy.get()
+    private val authRepository get() = authRepositoryLazy.get()
+    private val cloudSyncRepository get() = cloudSyncRepositoryLazy.get()
+    private val cloudSyncCoordinator get() = cloudSyncCoordinatorLazy.get()
+    private val realtimeSyncManager get() = realtimeSyncManagerLazy.get()
+    private val watchlistRepository get() = watchlistRepositoryLazy.get()
+    private val appUsageAnalyticsRepository get() = appUsageAnalyticsRepositoryLazy.get()
+    private val kidsStarterCatalogs get() = kidsStarterCatalogsLazy.get()
 
     /**
      * [OkHttpProvider.init] must run before *anything* first touches [OkHttpProvider.client]:
@@ -89,6 +110,8 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
     override fun attachBaseContext(base: android.content.Context) {
         super.attachBaseContext(base)
         OkHttpProvider.init(this)
+        // The per-device P2P switch must be readable before anything lists sources.
+        com.arflix.tv.p2p.P2pSettings.init(this)
     }
 
     override fun onCreate() {
@@ -143,11 +166,33 @@ class ArflixApplication : Application(), Configuration.Provider, ImageLoaderFact
             }
         }
 
-        // Initialize active profile asynchronously to avoid blocking cold start.
-        // Wire realtime push notification when realtime is enabled.
-        cloudSyncRepository.onPushCompleted = { realtimeSyncManager.markPush() }
-
+        // The active profile's custom poster template (issue #1209), read by every title card.
         appScope.launch {
+            val activeProfileKey = androidx.datastore.preferences.core.stringPreferencesKey("active_profile_id")
+            try {
+                combine(profilesDataStore.data, effectiveSettingsDataStore.data) { profiles, settings ->
+                    val profileId = profiles[activeProfileKey].orEmpty().ifBlank { "default" }
+                    settings[androidx.datastore.preferences.core.stringPreferencesKey(
+                        "profile_${profileId}_${CustomPosterTemplate.PREF_NAME}"
+                    )].orEmpty()
+                }.distinctUntilChanged().collect { template ->
+                    withContext(Dispatchers.Main) { CustomPosters.applyTemplate(template) }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                AppLogger.recordException(e)
+            }
+        }
+
+        // Initialize active profile asynchronously to avoid blocking cold start.
+        // Wire realtime push notification when realtime is enabled. The first get() below
+        // builds the repository graph, off the main thread.
+        appScope.launch {
+            try {
+                cloudSyncRepository.onPushCompleted = { realtimeSyncManager.markPush() }
+            } catch (e: Exception) {
+                AppLogger.recordException(e)
+            }
             try {
                 profileManager.initialize()
             } catch (e: Exception) {

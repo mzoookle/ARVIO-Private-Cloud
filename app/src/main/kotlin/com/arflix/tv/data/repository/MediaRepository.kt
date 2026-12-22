@@ -137,6 +137,8 @@ class MediaRepository @Inject constructor(
     init {
         // Phone cards everywhere show the same IMDb score as the hero and details page.
         com.arflix.tv.ui.components.CardRatings.fetcher = { type, id -> getImdbRating(type, id) }
+        // Custom poster templates with an {imdb} placeholder (issue #1209).
+        com.arflix.tv.ui.components.CustomPosters.imdbResolver = { type, id -> resolveImdbId(type, id) }
     }
     // Lazy so constructing the repository (tests do, with mocks) doesn't touch disk.
     private val addonNative by lazy { AddonNativeCatalog(context, streamRepository, gson) }
@@ -497,6 +499,7 @@ class MediaRepository @Inject constructor(
         if (imdbId.isBlank()) return
         val cacheKey = detailsCacheKey(mediaType, mediaId)
         imdbIdCache[cacheKey] = imdbId
+        com.arflix.tv.ui.components.CustomPosters.putImdbId(mediaType, mediaId, imdbId)
     }
 
     fun getCachedImdbId(mediaType: MediaType, mediaId: Int): String? {
@@ -800,6 +803,9 @@ class MediaRepository @Inject constructor(
     companion object {
         const val STREAMING_COLLECTION_ADDON_URL = "https://pastebin.com/raw/P4gfd98n"
 
+        /** Home's "Based on what you've watched" row: built on the device from the profile's history, not fetched. */
+        const val BASED_ON_WATCHED_CATALOG_ID = "home_based_on_watched"
+
         /** Upper bound for a TMDB page used as a catalog row (discover pages are endless). */
         private const val TMDB_CATALOG_MAX_ITEMS = 200
 
@@ -861,7 +867,10 @@ class MediaRepository @Inject constructor(
 
             val pinnedLeadCatalogs = topLevelCatalogs.take(3)
             val trailingCatalogs = topLevelCatalogs.drop(3)
-            return pinnedLeadCatalogs + collectionRails + templateCollections + trailingCatalogs
+            // Trending leads the catalogue; the personal row sits just above it, below the profile's
+            // own rows (Continue Watching, Watchlist, Coming Up).
+            val basedOnWatched = CatalogConfig(BASED_ON_WATCHED_CATALOG_ID, "Based on what you've watched", CatalogSourceType.PREINSTALLED, isPreinstalled = true)
+            return listOf(basedOnWatched) + pinnedLeadCatalogs + collectionRails + templateCollections + trailingCatalogs
         }
     }
 
@@ -2175,6 +2184,28 @@ class MediaRepository @Inject constructor(
         }
     }
 
+    /**
+     * Turns one page of an IPTV source's titles into TMDB items for the Library,
+     * so Details and the source picker work as for any other title (#1176).
+     * Titles TMDB cannot identify are left out.
+     */
+    suspend fun resolveIptvVodSeeds(seeds: List<IptvRepository.VodCatalogSeed>): List<MediaItem> = coroutineScope {
+        val permits = Semaphore(6)
+        seeds.map { seed ->
+            async {
+                permits.withPermit {
+                    try {
+                        resolveVodSeedToItem(seed)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            }
+        }.awaitAll().filterNotNull().distinctBy { it.mediaType to it.id }
+    }
+
     private suspend fun resolveVodSeedToItem(seed: IptvRepository.VodCatalogSeed): MediaItem? {
         val tmdbId = seed.tmdbId?.takeIf { it > 0 }
             ?: seed.imdbId?.let { resolveImdbToTmdbRef(it, seed.mediaType)?.second }
@@ -2397,7 +2428,9 @@ class MediaRepository @Inject constructor(
             if (metaId.isBlank()) return@forEachIndexed
             // A metadata addon (AIOMetadata) can re-list another addon's catalog; that addon
             // owns the ids and serves their details and streams.
-            val owner = if (catalogAddon != null && addonServesOwnMeta(catalogAddon, addonType, metaId)) {
+            // A catalog addon with unprefixed ids (page URLs, live/event ids) owns its items too,
+            // and so does the addon that listed a torrent id (magnet, btih hash, "prefix:<hash>").
+            val owner = if (catalogAddon != null && (addonServesOwnMeta(catalogAddon, addonType, metaId) || catalogAddonOwnsUnprefixedId(catalogAddon, addonType, metaId) || TorrentIds.isTorrentId(metaId))) {
                 descriptor.addonId
             } else {
                 findAddonServingOwnMeta(installed, addonType, metaId, excludeAddonId = descriptor.addonId)
@@ -2594,6 +2627,7 @@ class MediaRepository @Inject constructor(
         if (normalizedImdb.isBlank()) return null
 
         getAddonImdbLookupEntry(normalizedImdb)?.let { cached ->
+            cached.data?.let { (type, id) -> cacheImdbId(type, id, normalizedImdb) }
             return cached.data
         }
 
@@ -2631,6 +2665,7 @@ class MediaRepository @Inject constructor(
         }
 
         cacheAddonImdbLookup(normalizedImdb, resolved)
+        resolved?.let { (type, id) -> cacheImdbId(type, id, normalizedImdb) }
         return resolved
     }
 
@@ -2969,6 +3004,21 @@ class MediaRepository @Inject constructor(
         return response.parts
             .sortedBy { it.releaseDate.orEmpty() }
             .map { it.toMediaItem(MediaType.MOVIE) }
+    }
+
+    /**
+     * A season's episodes for checking which have aired (numbers, names, air dates): TMDB's
+     * season page and nothing else. [getSeasonEpisodes] also waits for the series' Cinemeta
+     * ratings and starts an IMDb lookup per episode; Continue Watching checks every show on its
+     * row, so on a launch those lookups queued TMDB requests by the hundred and the row took
+     * seconds to settle.
+     */
+    suspend fun getSeasonAirDates(tvId: Int, seasonNumber: Int): List<Episode> {
+        if (tvId < 0 && addonNative.isNative(tvId)) return addonNative.episodes(tvId, seasonNumber)
+        peekCachedSeasonEpisodes(tvId, seasonNumber)?.let { return it }
+        return tmdbApi.getTvSeason(tvId, seasonNumber, apiKey, language = contentLanguage)
+            .episodes
+            .map { it.toEpisode() }
     }
 
     /**
@@ -4128,9 +4178,16 @@ private fun TmdbMovieDetails.toMediaItem(): MediaItem {
         originalLanguage = originalLanguage,
         originalTitle = originalTitle?.takeIf { it.isNotBlank() },
         budget = budget,
+        revenue = revenue.takeIf { it > 0L },
+        studio = tmdbCompanyNames(productionCompanies),
         genreIds = genres.map { it.id }
     )
 }
+
+/** The first two named companies or networks, for the hero's facts line. */
+internal fun tmdbCompanyNames(companies: List<com.arflix.tv.data.api.TmdbCompany>?): String? =
+    companies.orEmpty().mapNotNull { it.name?.trim()?.takeIf(String::isNotEmpty) }
+        .distinct().take(2).joinToString(", ").takeIf { it.isNotEmpty() }
 
 private fun TmdbTvDetails.toMediaItem(): MediaItem {
     val year = firstAirDate?.take(4) ?: ""
@@ -4167,6 +4224,10 @@ private fun TmdbTvDetails.toMediaItem(): MediaItem {
         isOngoing = status == "Returning Series",
         totalEpisodes = actualSeasonCount,
         status = status,
+        studio = tmdbCompanyNames(networks) ?: tmdbCompanyNames(productionCompanies),
+        networkLogo = networks.orEmpty().firstNotNullOfOrNull { it.logoPath?.takeIf(String::isNotBlank) }
+            ?.let { "${Constants.LOGO_BASE}$it" },
+        endYear = lastAirDate?.take(4)?.takeIf { it.length == 4 && status != "Returning Series" && status != "In Production" && status != "Planned" },
         genreIds = genres.map { it.id }
     )
 }

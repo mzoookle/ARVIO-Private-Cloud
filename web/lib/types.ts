@@ -576,7 +576,7 @@ export interface AppSettings {
   // Playback target: "browser" plays in the built-in player; "vlc"/"infuse"
   // hand the top source straight to that external player on Play (Trakt still
   // syncs via the return-to-app prompt).
-  defaultPlayer: "browser" | "vlc" | "infuse";
+  defaultPlayer: "browser" | "vlc" | "infuse" | "movento";
   // Appearance
   cardLayoutMode: "landscape" | "poster";
   deviceModeOverride: "auto" | "tv" | "tablet" | "phone" | "desktop";

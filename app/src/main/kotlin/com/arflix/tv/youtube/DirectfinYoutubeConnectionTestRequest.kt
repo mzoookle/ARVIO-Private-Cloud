@@ -33,7 +33,15 @@ private fun boundedDirectfinResponse(request: Request, limit: Long, allowedTypes
 /** Authenticated /stats returns the Directfin compatibility marker, not just an arbitrary 200. */
 internal suspend fun DirectfinYoutubeConnection.testConnection() = withContext(Dispatchers.IO) {
     val url = requireNotNull(origin.toHttpUrlOrNull()).newBuilder().addPathSegments("api/v1/stats").build()
-    val raw = boundedDirectfinResponse(metadataRequest(url), 64L * 1024, setOf("application/json"))
+    val raw = try {
+        boundedDirectfinResponse(metadataRequest(url), 64L * 1024, setOf("application/json"))
+    } catch (e: IOException) {
+        val tls = directfinTlsDiagnostic(e)
+        if (tls.isNotEmpty()) {
+            runCatching { android.util.Log.i("ArvioDirectfinYoutube", "Request failed: stats; type=${e.javaClass.simpleName}$tls") }
+        }
+        throw e
+    }
     if (!isDirectfinStats(raw.toString(Charsets.UTF_8))) throw IOException("Not a Directfin YouTube API")
 }
 

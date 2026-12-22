@@ -132,8 +132,8 @@ private fun MobileAccountSheet(
             action()
         }
     }
-    val actions = remember(NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv) {
-        mobileAccountActions(NavigationVisibility.hiddenSections, KidsNavigation.hideLiveTv)
+    val actions = remember(NavigationVisibility.hiddenSections, KidsNavigation.isKidsProfile) {
+        mobileAccountActions(NavigationVisibility.hiddenSections, KidsNavigation.isKidsProfile)
     }
     // The sheet is its own window, whose LocalContext is the Activity again: its resources keep
     // the language the app started in. Hand it the app-language context the screen uses.

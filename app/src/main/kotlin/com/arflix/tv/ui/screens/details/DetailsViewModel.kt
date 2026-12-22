@@ -2185,7 +2185,7 @@ class DetailsViewModel @Inject constructor(
                         prewarmVisibleStreams(
                             sortPlayableStreamsFirst(
                                 progressive.streams
-                                    .filter { !it.url.isNullOrBlank() && !it.url.orEmpty().startsWith("magnet:", ignoreCase = true) }
+                                    .filter { !it.url.isNullOrBlank() || !it.infoHash.isNullOrBlank() }
                                     .distinctBy(::providerScopedStreamIdentity)
                             )
                         )
@@ -2220,7 +2220,7 @@ class DetailsViewModel @Inject constructor(
                         prewarmVisibleStreams(
                             sortPlayableStreamsFirst(
                                 progressive.streams
-                                    .filter { !it.url.isNullOrBlank() && !it.url.orEmpty().startsWith("magnet:", ignoreCase = true) }
+                                    .filter { !it.url.isNullOrBlank() || !it.infoHash.isNullOrBlank() }
                                     .distinctBy(::providerScopedStreamIdentity)
                             )
                         )

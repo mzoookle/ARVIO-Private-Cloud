@@ -5,6 +5,7 @@ import { loadStored, saveStored } from "../storage";
 import type { Profile } from "../types";
 import { authClient } from "./clients";
 import { ACTIVE_PROFILE_KEY, PROFILES_KEY, resetDifferentAccount } from "./profiles";
+import { config } from "../config";
 import type { StoreCore } from "./core";
 import type { useRefreshData } from "./refresh";
 
@@ -88,6 +89,12 @@ export function useAccountActions(store: StoreCore & Pick<ReturnType<typeof useR
 
   const signOut = useCallback(() => {
     authClient.signOut();
+    // Hosted web: reload so this account's local copies are cleared before
+    // the page shows again, as a guest (lib/guestBrowsing).
+    if (config.paywallEnabled && !config.selfHosted && typeof window !== "undefined") {
+      window.location.reload();
+      return;
+    }
     setAuth(null);
     setCloudProfilesHydrated(true);
     setToast("Signed out of ARVIO Cloud.");

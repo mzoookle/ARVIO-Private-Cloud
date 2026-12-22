@@ -145,7 +145,7 @@ class InvidiousYoutubeProvider private constructor(origin: String, private val d
             continuation.invokeOnCancellation { call.cancel() }
             call.enqueue(object : Callback {
                 override fun onFailure(call: Call, e: IOException) {
-                    logDirectfin("Request failed: $stage; type=${e.javaClass.simpleName}")
+                    logDirectfin("Request failed: $stage; type=${e.javaClass.simpleName}${directfinTlsDiagnostic(e)}")
                     if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach the Invidious instance"))
                 }
                 override fun onResponse(call: Call, response: Response) {

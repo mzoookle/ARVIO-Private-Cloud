@@ -160,7 +160,13 @@ fun MediaCard(
     val isSportsCollectionTile = item.status?.startsWith("collection:sports_collection:") == true
     val showCollectionTitleOverlay = isCollectionTile && showTitle && !isSportsCollectionTile
     val isGenreCollectionTile = item.collectionGroup == CollectionGroupKind.GENRE
-    val rawImageUrl = if (visualFocused && enableFocusedImageSwap) {
+    // The profile's own poster service (issue #1209) replaces TMDB artwork on title cards;
+    // Continue Watching episode stills and collection/channel tiles keep their own art.
+    val customPosterUrl = if (!isCollectionTile && !isChannelLogo && artworkPainter == null &&
+        continueWatchingArtwork == null) {
+        CustomPosters.urlFor(item, isLandscape)
+    } else null
+    val rawImageUrl = customPosterUrl ?: if (visualFocused && enableFocusedImageSwap) {
         explicitFocusUrl ?: collectionFocusUrl ?: baseImageUrl
     } else {
         baseImageUrl
@@ -177,7 +183,7 @@ fun MediaCard(
         val widthPx = with(density) { width.roundToPx() }
         val heightPx = (widthPx / aspectRatio).toInt().coerceAtLeast(1)
         // Collection tiles and channel logos keep their own artwork rules.
-        val imageUrl = if (isCollectionTile || isChannelLogo) {
+        val imageUrl = if (isCollectionTile || isChannelLogo || rawImageUrl == customPosterUrl) {
             rawImageUrl
         } else {
             TmdbImageSizing.forSlot(
@@ -201,6 +207,8 @@ fun MediaCard(
     }
     var channelLogoFailed by remember(imageRequest) { mutableStateOf(false) }
     var artworkIsOpaque by remember(imageRequest) { mutableStateOf(false) }
+    // TV: artwork from disk/network fades in instead of popping (phones use Coil's crossfade).
+    val artworkFade = com.arflix.tv.ui.theme.rememberNetworkImageFade(imageRequest)
     // Performance: Removed context/density from keys
     val effectiveLogoImageUrl = logoImageUrl.takeIf { showLogoImage && !isChannelLogo }
     val logoRequest = remember(effectiveLogoImageUrl, isMobile) {
@@ -241,7 +249,7 @@ fun MediaCard(
             outlineWidth = jumpBorderWidth,
             showRestBorder = true,
             focusedScale = focusedScale,
-            pressedScale = 0.97f,
+            pressedScale = com.arflix.tv.ui.theme.Motion.PRESSED_SCALE,
             focusedTransformOriginX = 0.5f,
             animateFocus = animateFocus,
             enableSystemFocus = enableSystemFocus,
@@ -284,14 +292,21 @@ fun MediaCard(
                         onError = {
                             artworkIsOpaque = false
                             if (isChannelLogo) channelLogoFailed = true
+                            // A missing custom poster falls back to the TMDB artwork.
+                            customPosterUrl?.let(CustomPosters::markFailed)
                         },
                         onSuccess = {
                             if (isChannelLogo) channelLogoFailed = false
                             // Keep the fallback behind transparent artwork and crossfades.
-                            artworkIsOpaque = !isMobile && !isChannelLogo &&
+                            val opaque = !isMobile && !isChannelLogo &&
                                 it.result.drawable.opacity == android.graphics.PixelFormat.OPAQUE
+                            if (isMobile || !artworkFade.onSuccess(it.result) { artworkIsOpaque = opaque }) {
+                                artworkIsOpaque = opaque
+                            }
                         },
-                        modifier = Modifier.fillMaxSize().then(
+                        modifier = Modifier.fillMaxSize()
+                            .then(if (isMobile) Modifier else artworkFade.modifier)
+                            .then(
                             if (isProviderLogo) Modifier.padding(horizontal = width * 0.22f,
                                 vertical = if (isMobile) (width / aspectRatio) * 0.18f else 24.dp)
                             else if (isChannelLogo) Modifier.padding(
@@ -378,12 +393,13 @@ fun MediaCard(
                         alignment = if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter,
                         modifier = Modifier
                             .align(if (isLandscape) Alignment.BottomStart else Alignment.BottomCenter)
-                            .fillMaxWidth(if (isLandscape) 0.52f else 0.74f)
-                            .height(if (isLandscape) 48.dp else 42.dp)
+                            .fillMaxWidth(if (isLandscape) 0.6f else 0.74f)
+                            // A landscape card's logo grows with the card: about a third of its height.
+                            .height(if (isLandscape) (width * (9f / 16f) * 0.42f).coerceIn(48.dp, 84.dp) else 42.dp)
                             .padding(
-                                start = if (isLandscape) 10.dp else 0.dp,
+                                start = if (isLandscape) 12.dp else 0.dp,
                                 end = if (isLandscape) 0.dp else 8.dp,
-                                bottom = if (isLandscape) 18.dp else 12.dp
+                                bottom = if (isLandscape) 14.dp else 12.dp
                             )
                     )
                 }
@@ -794,11 +810,13 @@ fun PosterCard(
                     )
                 }
                 if (imageRequest != null) {
+                    val posterFade = com.arflix.tv.ui.theme.rememberNetworkImageFade(imageRequest)
                     AsyncImage(
                         model = imageRequest,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                        onSuccess = { if (!isMobile) posterFade.onSuccess(it.result) },
+                        modifier = Modifier.fillMaxSize().then(if (isMobile) Modifier else posterFade.modifier),
                     )
                 }
             }
@@ -859,6 +877,8 @@ fun FeaturedMediaCard(
     // The expanded size, so the artwork size does not change while [width] animates.
     artworkWidth: Dp = width,
     autoplayNotBeforeMs: Long? = null,
+    // False while the card folds shut after focus moved on: no outline on two cards at once.
+    isFocused: Boolean = true,
 ) {
     val density = LocalDensity.current
     val imageUrl = remember(item.backdrop, item.image, artworkWidth, density) {
@@ -888,10 +908,10 @@ fun FeaturedMediaCard(
         outlineColor = ArvioSkin.colors.focusOutline,
         outlineWidth = 2.5.dp,
         focusedScale = 1f,
-        pressedScale = 0.97f,
+        pressedScale = com.arflix.tv.ui.theme.Motion.PRESSED_SCALE,
         animateFocus = false,
         enableSystemFocus = false,
-        isFocusedOverride = true,
+        isFocusedOverride = isFocused,
         onClick = onClick,
     ) { _ ->
         if (imageUrl != null) {
