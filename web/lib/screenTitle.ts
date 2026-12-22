@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import type { NavSection } from "./types";
 
 const SECTION_LABELS: Record<NavSection, string> = {

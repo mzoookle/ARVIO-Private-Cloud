@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { addonServesOwnMeta, nativeStreamTarget } from "./addonNative";
 import { isYouTubeItem, youTubeStreams } from "./youtubeCollection";
 import { jsonRequest, proxiedUrl } from "./http";

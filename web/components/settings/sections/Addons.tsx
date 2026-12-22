@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 // Addons and source priority. The addon order decides which addon's catalogs
 // and sources come first; on Android the same order is written into the

@@ -15,9 +15,23 @@ ARVIO Private Cloud is an independent fork. See the [fork NOTICE](../../NOTICE) 
 | Directory | Added | Modified | Deleted | Main changes |
 | --- | ---: | ---: | ---: | --- |
 | netlify-auth-site | 43 | 7 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
-| web | 69 | 150 | 1 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
+| web | 152 | 150 | 1 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
 
-[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 157 modified files include 84 JSON files. For the next pass, add appropriate notices to comment-capable sources and review generated and schema-constrained files individually. Avoid invalid JSON or user-visible translation keys. This scope does not clear the rest of the public source fork.
+[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 157 modified files include 84 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
+
+## Modification notices
+
+The check compares the pinned upstream commit to the chosen Git tree in both server build contexts. It examines all M entries independently of the generated report. Additions and deletions remain in the report for review. This does not detect copied upstream code in new or renamed files, cover Android or assess the final bundles.
+
+| Format | Files | Treatment |
+| --- | ---: | --- |
+| Code, styles, HTML, Markdown and environment example | 73 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
+| Cloud package.json | 1 | Top-level arvioModificationNotice field |
+| Translation JSON | 83 | A path-specific .license file beside each modified JSON file, including the manifest and phrase list |
+
+Check [the rules](../../scripts/licensing/modifications.mjs) for exact templates. Preserve original attribution. New modified formats fail until reviewed. For a changed translation file, copy an adjacent companion and update its File line to the repository-relative JSON path. Keep companions with their data during regeneration and packaging. Review orphaned notices after upstream syncs.
+
+The [REUSE companion convention](https://reuse.software/spec-3.3/) informs the naming. These modification notices alone do not establish REUSE or Apache compliance. The application validates exact phrase arrays, locale keys and dictionary hashes. Adding comments or reserved metadata to these resources can break validation. Review the companion approach under Apache §4(b) before public release. Preserve the notices in final distribution materials even when the build strips comments or omits source directories.
 
 ## Current image inputs
 
@@ -31,7 +45,7 @@ The root LICENSE and NOTICE are outside both build contexts. Stage verified copi
 
 ## Evidence and gaps
 
-- [Tree IDs](trees.tsv) cover both directories. [Input hashes](inputs.tsv) identify the recipes, manifests, locks and Compose file reviewed. [Assets](assets.tsv) records SHA-256 and byte counts for three portal images and 198 tracked web/public files. Review the ARVIO marks, third-party logos, avatars, badges, scripts and metadata for provenance. Compare generated public assets and browser bundles separately after building.
+- [Tree IDs](trees.tsv) cover both directories. [Input hashes](inputs.tsv) identify the recipes, manifests, locks and Compose file reviewed. [Assets](assets.tsv) records SHA-256 and byte counts for three portal images and 198 original web/public assets and 56 companion notices. Review the ARVIO marks, third-party logos, avatars, badges, scripts and metadata for provenance. Compare generated public assets and browser bundles separately after building.
 - [npm inventory](npm.tsv) includes each non-dev lock path once per image, including optional binaries for multiple platforms. The cloud lock has 72 such entries and the web lock has 224. Portal has no npm install. These are candidates. Bundling, build-time dependencies, platform selection and Next.js tracing can all change what ships. Collect actual notices, transitive and vendored code and the final package inventory in each built image.
 - NOASSERTION means missing license metadata in this lockfile. It says nothing about permission. The cloud gap is callsite 1.0.0. Web has 69 gaps including the direct dependencies qrcode 1.5.4 and telegram 2.26.22. Check exact-version archives, license files and source provenance for retained components. Confirm attribution for caniuse-lite if distributed.
 - Review Mediabunny and its three codec packages (1.55.7, MPL-2.0 in the lock), embedded FFmpeg builds and native Sharp/libvips. Inspect actual binaries, configuration, license versions and applicable source, relinking and notice requirements. Upstream's [distribution recipe](../../web/Dockerfile), [license collector](../../web/scripts/collect-licenses.mjs), [runtime plan](../../web/distribution-sources/runtime/README.md) and [distribution statement](../../web/distribution-sources/DISTRIBUTION-LICENSE.txt) describe a separate Unraid build. Its evidence cannot establish what the private build ships.
@@ -40,11 +54,21 @@ The root LICENSE and NOTICE are outside both build contexts. Stage verified copi
 
 ## Reproduce the inventory
 
-Run from a checkout with Git and Node.js 22 or later. The script reads the pinned upstream Git object and the committed HEAD tree. It does not inspect local environment files, uncommitted application edits or installed modules. A squash merge or shallow clone can omit the pinned upstream object. Fetch it once if needed.
+Run from a checkout with Git and Node.js 22 or later. The script reads the pinned upstream Git object and the committed HEAD tree. By default it ignores uncommitted application edits and checks local reports against HEAD. The staged mode reads inputs and checks reports from the Git index. Neither mode requires installed application dependencies. A squash merge or shallow clone can omit the pinned upstream object. Fetch it once if needed.
 
 ```bash
 git fetch --no-tags https://github.com/ProdigyV21/ARVIO.git refs/tags/v2.6.1
 node scripts/licensing/inventory.mjs --check
+```
+
+For a pre-commit check, stage the changed sources and their notices first. The write step only updates the working copies of the reports. Inspect them before staging. For a patch that already contains staged reports, run just the last two commands.
+
+```bash
+node scripts/licensing/inventory.mjs --write --staged
+git diff -- distribution/licensing
+git add distribution/licensing/*.tsv
+node scripts/licensing/inventory.mjs --check --staged
+node --test scripts/licensing/modifications.test.mjs
 ```
 
 After committing application changes locally, run the following to update reports and review the diff before publishing any release.
@@ -55,4 +79,4 @@ node scripts/licensing/inventory.mjs --check
 git diff -- distribution/licensing
 ```
 
-On an upstream upgrade, verify the new release commit and review its licenses and NOTICE files before changing upstream.json. Revisit the scope if build contexts change. Update the narrative and review new gaps manually. The check verifies report freshness and baseline license evidence only. It does not decide license compatibility or authorize publication.
+On an upstream upgrade, verify the new release commit and review its licenses and NOTICE files before changing upstream.json. Revisit the scope if build contexts change. Update the narrative and review new gaps manually. The check verifies report freshness, baseline license evidence and source notice coverage. It does not decide license compatibility or authorize publication.

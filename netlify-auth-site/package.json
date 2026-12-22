@@ -1,4 +1,5 @@
 {
+  "arvioModificationNotice": "Modified by the ARVIO Private Cloud contributors from upstream ARVIO.",
   "name": "arvio-auth-backend",
   "private": true,
   "version": "1.0.0",

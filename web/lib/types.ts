@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 export type MediaType = "movie" | "tv";
 
 export type NavSection = "home" | "tv" | "music" | "youtube" | "search" | "watchlist" | "addons" | "settings";

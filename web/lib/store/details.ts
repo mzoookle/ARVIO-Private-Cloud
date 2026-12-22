@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // App store (lib/store.tsx): openDetails and the source search: addon streams plus Xtream VOD, home-server and
 // Telegram sources.
 import { useCallback, useRef } from "react";

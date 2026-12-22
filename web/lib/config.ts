@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { browserSelfhostRuntimeConfig } from "./selfhostRuntimeConfig";
 
 function envValue(value: string | undefined, fallback = "") {

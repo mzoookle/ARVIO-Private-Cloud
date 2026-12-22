@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 const { Pool } = require("pg");
 const crypto = require("crypto");
 const blobStore = process.env.ARVIO_PRIVATE_CLOUD === "true"

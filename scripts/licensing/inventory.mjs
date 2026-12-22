@@ -1,23 +1,31 @@
 // SPDX-License-Identifier: Apache-2.0
-// Read only committed build inputs. No image build, network, npm install or deployment config.
+// Read committed or staged build inputs. No image build, network, npm install or deployment config.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { verifyChanges } from './modifications.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const dir = root + 'distribution/licensing/';
-const upstream = JSON.parse(readFileSync(dir + 'upstream.json', 'utf8'));
-const mode = process.argv[2] ?? '--check';
-if (!['--check', '--write'].includes(mode) || process.argv.length > 3) {
-  throw Error('Usage: node scripts/licensing/inventory.mjs [--check|--write]');
+const args = process.argv.slice(2);
+const staged = args.includes('--staged');
+const modes = args.filter(arg => arg !== '--staged');
+const mode = modes[0] ?? '--check';
+if (!['--check', '--write'].includes(mode) || modes.length > 1) {
+  throw Error('Usage: node scripts/licensing/inventory.mjs [--check|--write] [--staged]');
 }
 const git = (...args) => execFileSync('git', args, {cwd: root, maxBuffer: 32 * 1024 * 1024});
 const sha = bytes => createHash('sha256').update(bytes).digest('hex');
 const text = (...args) => git(...args).toString('utf8');
 const split = value => value.split('\0').filter(Boolean);
 const read = (ref, path) => git('show', ref + ':' + path);
-const head = text('rev-parse', 'HEAD').trim();
+const head = staged ? text('write-tree').trim() : text('rev-parse', 'HEAD').trim();
+const upstream = JSON.parse(read(head, 'distribution/licensing/upstream.json'));
+const attribution = read(head, 'NOTICE').toString('utf8');
+for (const line of [upstream.copyright, upstream.repository, 'https://github.com/mzoookle/ARVIO-Private-Cloud']) {
+  if (!attribution.split(/\r?\n/).includes(line)) throw Error('Review fork NOTICE: missing ' + line);
+}
 const base = upstream.commit;
 if (!/^[a-f0-9]{40}$/.test(base)) throw Error('Expected a pinned upstream commit');
 try {
@@ -55,6 +63,8 @@ report('trees.tsv', ['directory', 'upstream_git_tree', 'fork_git_tree'], paths.m
 const diff = split(text('diff', '--no-renames', '--name-status', '-z', base, head, '--', ...paths));
 const changes = [];
 for (let i = 0; i < diff.length; i += 2) changes.push([diff[i], diff[i+1]]);
+const coverage = verifyChanges(changes, path => read(head, path).toString('utf8'));
+console.log('Modification notices:', coverage);
 report('changes.tsv', ['status', 'path'], changes);
 
 const packages = [];
@@ -88,10 +98,11 @@ const inputs = [...files, ...paths.flatMap(d => [d + '/package.json', d + '/pack
 report('inputs.tsv', ['path','sha256'], inputs.map(path => [path, sha(read(head, path))]));
 for (const [name, contents] of rows) {
   if (mode === '--write') writeFileSync(dir + name, contents);
-  else if (readFileSync(dir + name, 'utf8').replaceAll('\r\n', '\n') !== contents) {
-    throw Error('Stale ' + name + '. Review the committed inputs, then run with --write.');
+  else if ((staged ? read(head, 'distribution/licensing/' + name).toString('utf8')
+    : readFileSync(dir + name, 'utf8')).replaceAll('\r\n', '\n') !== contents) {
+    throw Error('Stale ' + name + '. Review the selected inputs, then run with --write.');
   }
   console.log(name, contents.split('\n').length - 2, 'records');
 }
 console.log('Missing license metadata:', packages.filter(p => p.at(-1) === 'NOASSERTION').length);
-console.log('Compared committed inputs at', head, 'to', base);
+console.log('Compared inputs at', head, 'to', base);

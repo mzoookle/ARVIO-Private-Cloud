@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { weTrakrClient } from "../wetrakr";
 // App store (lib/store.tsx): refreshData (the cloud + tracker pull behind Continue Watching, the watchlist, addons and
 // settings) and the triggers that run it.

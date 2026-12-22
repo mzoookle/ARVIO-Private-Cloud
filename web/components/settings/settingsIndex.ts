@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Every searchable setting: the section it lives in, the row id it scrolls to
 // (rows render id="st-<id>"), and extra words people might search for.
 import type { SettingScope } from "./ui";

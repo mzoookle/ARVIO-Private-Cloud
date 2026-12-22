@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // App store (lib/store.tsx): Default settings and the metadata provider priority.
 import { defaultCatalogs } from "../catalogs";
 import type { MetadataProviderId, ProviderPriorityConfig } from "../metadata/types";

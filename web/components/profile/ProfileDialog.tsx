@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 import { useTranslation } from "@/lib/i18n";
 import "./profiles.css";

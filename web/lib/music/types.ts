@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Music tab models. The field names match the Android app's (MusicModels.kt), because liked songs,
 // favourite albums, playlists and music addons sync between both through the cloud profile settings.
 

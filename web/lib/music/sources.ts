@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // The Music tab's sources in the browser: the user's own server (Navidrome/Subsonic or Jellyfin),
 // music addons (Stremio-style with music types, or the Eclipse format) and the charts. Written from
 // the public API descriptions, mirroring the Android app's sources so ids and favourites match.

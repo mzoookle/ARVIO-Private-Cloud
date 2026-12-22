@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { NextRequest, NextResponse } from "next/server";
 
 const allowed = new Set(["auth-refresh", "auth-login", "cloud-auth-email", "cloud-auth-reset"]);

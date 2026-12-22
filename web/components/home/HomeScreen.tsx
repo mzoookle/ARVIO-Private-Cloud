@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 import { DEFAULT_COLLECTIONS_DISABLED, isDefaultCollection, mergeCatalogs, updateHiddenCatalogIds } from "@/lib/catalogs";
 import { createCollectionLoader } from "@/lib/collectionLoader";

@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { repairIptvPlaylistIds } from "./iptvPlaylistIdentity";
 import { loadNavigationVisibility, normalizedHiddenNavigationSections } from "./navigationVisibility";
 import type { AuthClient } from "./auth";

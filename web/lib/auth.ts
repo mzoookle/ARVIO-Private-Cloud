@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { config, hasNetlifyBackendConfig, hasNetlifyBackendUrl, hasSupabaseConfig } from "./config";
 import { jsonRequest } from "./http";
 import { loadStored, removeStored, saveStored } from "./storage";
