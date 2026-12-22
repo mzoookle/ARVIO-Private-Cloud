@@ -1,5 +1,5 @@
 /*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
-import { browserSelfhostRuntimeConfig } from "./selfhostRuntimeConfig";
+import { browserSelfhostRuntimeConfig, privateBrowserEndpoint } from "./selfhostRuntimeConfig";
 
 function envValue(value: string | undefined, fallback = "") {
   return value && !value.startsWith("$") && !value.includes("****") ? value : fallback;
@@ -16,14 +16,16 @@ export const config = {
   supabaseUrl: selfHosted ? "" : process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
   supabaseAnonKey: selfHosted ? "" : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
   appAnonKey: selfHosted ? "" : envValue(process.env.NEXT_PUBLIC_ARVIO_APP_ANON_KEY, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? ""),
-  netlifyBackendUrl: selfHosted
-    ? process.env.NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL ?? ""
-    : process.env.NEXT_PUBLIC_NETLIFY_BACKEND_URL ?? process.env.NETLIFY_BACKEND_URL ?? "https://auth.arvio.tv/.netlify/functions",
-  // The private auth portal is a separate origin from the Web app. This is
-  // public routing configuration only; credentials remain server-side.
-  authPortalUrl: selfHosted
-    ? (process.env.NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL ?? "").replace(/\/+$/, "")
-    : "",
+  get netlifyBackendUrl() {
+    if (!selfHosted) return process.env.NEXT_PUBLIC_NETLIFY_BACKEND_URL ?? process.env.NETLIFY_BACKEND_URL ?? "https://auth.arvio.tv/.netlify/functions";
+    return privateBrowserEndpoint("publicCloudUrl") ||
+      (process.env.NEXT_PUBLIC_ARVIO_PRIVATE_DISTRIBUTION === "true" ? "" : process.env.NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL ?? "");
+  },
+  get authPortalUrl() {
+    if (!selfHosted) return "";
+    return privateBrowserEndpoint("authPortalUrl") ||
+      (process.env.NEXT_PUBLIC_ARVIO_PRIVATE_DISTRIBUTION === "true" ? "" : (process.env.NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL ?? "").replace(/\/+$/, ""));
+  },
   // Next can evaluate client modules before beforeInteractive scripts execute.
   // Read bootstrap values when used, never freeze an empty module-load snapshot.
   get resolverUrl() { return browserSelfhostRuntimeConfig()?.resolverUrl ?? envValue(process.env.NEXT_PUBLIC_ARVIO_RESOLVER_URL, ""); },

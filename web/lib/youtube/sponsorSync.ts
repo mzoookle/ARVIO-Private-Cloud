@@ -1,4 +1,5 @@
 "use client";
+import { browserSelfhostRuntimeConfig } from "../selfhostRuntimeConfig";
 import {useEffect,useState} from 'react';
 import {mutateCloudPayload,pullRawPayload} from '../cloud';
 import {authClient} from '../store/clients';
@@ -7,7 +8,10 @@ import {record,stamp} from './library';
 import {canonicalSponsorCategories,defaultSponsorPolicy,readSponsorCategories,sponsorOrigin,sponsorOwner,type SponsorPolicy,type SponsorProfile} from './sponsor';
 const field='youtubeSponsorCategoriesJson',originField='youtubeSponsorBlockUrl',change='arvio:youtube-sponsor-changed';
 const guestOrigin='arvio.web.youtube.sponsor-origin.v1',guestCategories=(id:string)=>`arvio.web.youtube.sponsor-categories:${encodeURIComponent(id)}`;
-export function defaultSponsorOrigin():string {return sponsorOrigin(process.env.NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL??'')??'';}
+export function defaultSponsorOrigin(): string {
+  const runtime = browserSelfhostRuntimeConfig();
+  return sponsorOrigin(runtime ? runtime.sponsorBlockOrigin : process.env.NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL ?? "") ?? "";
+}
 const list=(raw:unknown):unknown[]=>{const parsed=typeof raw==='string'?JSON.parse(raw):raw;return Array.isArray(parsed)?parsed:[];};
 function accountCheck(id:string){if(authClient.session?.userId!==id)throw Error('Account changed');}
 function owner(profileId:string,kids:boolean,profiles:SponsorProfile[]){return kids?sponsorOwner(profiles):profileId;}

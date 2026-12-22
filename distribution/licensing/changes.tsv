@@ -191,6 +191,7 @@ M	web/lib/navigationVisibility.ts
 M	web/lib/prepareBrowserStream.ts
 A	web/lib/providerCoordinator.ts
 M	web/lib/screenTitle.ts
+M	web/lib/selfhostRuntimeConfig.ts
 M	web/lib/server/safeProxy.ts
 M	web/lib/simkl.ts
 M	web/lib/sourceSetup.ts
@@ -361,11 +362,13 @@ M	web/tests/navigation-visibility.test.cjs
 M	web/tests/netlify-cost.test.cjs
 M	web/tests/partner-ui/store.tsx
 M	web/tests/prebuilt-translations.test.cjs
+A	web/tests/private-runtime.test.cjs
 A	web/tests/profile-addon-enable.test.cjs
 A	web/tests/profile-addon-store.test.cjs
 M	web/tests/profile-sync.test.cjs
 A	web/tests/provider-coordinator-selfhost.test.cjs
 M	web/tests/self-hosting.test.cjs
+M	web/tests/selfhost-runtime-config.test.cjs
 A	web/tests/show-sources-before-play.test.cjs
 M	web/tests/telegram-config.test.cjs
 A	web/tests/watched-episode-overlay.test.cjs

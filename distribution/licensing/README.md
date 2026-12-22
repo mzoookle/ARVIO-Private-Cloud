@@ -15,9 +15,9 @@ ARVIO Private Cloud is an independent fork. See the [fork NOTICE](../../NOTICE) 
 | Directory | Added | Modified | Deleted | Main changes |
 | --- | ---: | ---: | ---: | --- |
 | netlify-auth-site | 43 | 7 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
-| web | 152 | 150 | 1 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
+| web | 153 | 152 | 1 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
 
-[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 157 modified files include 84 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
+[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 159 modified files include 84 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
 
 ## Modification notices
 
@@ -25,7 +25,7 @@ The check compares the pinned upstream commit to the chosen Git tree in both ser
 
 | Format | Files | Treatment |
 | --- | ---: | --- |
-| Code, styles, HTML, Markdown and environment example | 73 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
+| Code, styles, HTML, Markdown and environment example | 75 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
 | Cloud package.json | 1 | Top-level arvioModificationNotice field |
 | Translation JSON | 83 | A path-specific .license file beside each modified JSON file, including the manifest and phrase list |
 
@@ -50,7 +50,7 @@ The root LICENSE and NOTICE are outside both build contexts. Stage verified copi
 - NOASSERTION means missing license metadata in this lockfile. It says nothing about permission. The cloud gap is callsite 1.0.0. Web has 69 gaps including the direct dependencies qrcode 1.5.4 and telegram 2.26.22. Check exact-version archives, license files and source provenance for retained components. Confirm attribution for caniuse-lite if distributed.
 - Review Mediabunny and its three codec packages (1.55.7, MPL-2.0 in the lock), embedded FFmpeg builds and native Sharp/libvips. Inspect actual binaries, configuration, license versions and applicable source, relinking and notice requirements. Upstream's [distribution recipe](../../web/Dockerfile), [license collector](../../web/scripts/collect-licenses.mjs), [runtime plan](../../web/distribution-sources/runtime/README.md) and [distribution statement](../../web/distribution-sources/DISTRIBUTION-LICENSE.txt) describe a separate Unraid build. Its evidence cannot establish what the private build ships.
 - The distribution plan removes Telegram permanently from the server/web distribution. Current sources still include the SDK and public/tg-stream-sw.js. Remove the implementation, dependency and service worker in the implementation phase. Regenerate locks and verify the browser output and runtime for residual Telegram code and dependencies such as @cryptography/aes. Keep evidence for components still used elsewhere.
-- The planned generic web image derives public portal and cloud URLs from the browser origin and uses the existing self-host runtime configuration for public defaults. This source review changes no runtime settings. Keep credentials, deployment configuration and private keys out of source archives and image layers.
+- The private web image derives public portal and cloud URLs from the browser origin and uses the existing self-host runtime configuration for public defaults. Keep credentials, deployment configuration and private keys out of source archives and image layers.
 
 ## Reproduce the inventory
 

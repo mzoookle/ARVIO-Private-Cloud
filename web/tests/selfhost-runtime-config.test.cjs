@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -34,6 +35,7 @@ test('runtime bootstrap exposes only allowlisted public fields, never server/acc
   assert.deepEqual(JSON.parse(JSON.stringify(window.__ARVIO_SELFHOST_CONFIG__)), {
     traktClientId: env.TRAKT_CLIENT_ID, simklClientId: env.SIMKL_CLIENT_ID, simklV2ClientId: env.SIMKL_V2_CLIENT_ID,
     telegramApiId: env.TELEGRAM_API_ID, telegramApiHash: env.TELEGRAM_API_HASH,
+    authPortalUrl: '', publicCloudUrl: '', invidiousOrigin: '', sponsorBlockOrigin: '',
     resolverUrl: 'https://resolver.example/api'
   });
   for (const name of ['TMDB_API_KEY', 'TRAKT_CLIENT_SECRET', 'SIMKL_CLIENT_SECRET', 'APP_ANON_KEY',

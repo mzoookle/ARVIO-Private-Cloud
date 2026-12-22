@@ -269,7 +269,7 @@ Use the repository's **[root `.env.example`](.env.example)** as the authoritativ
 
 | Group | Representative variables | Notes |
 | --- | --- | --- |
-| Public URLs | `HOST_NAME`, `PROTOCOL` | `https` for public deployments; browser-visible URL changes require a Web rebuild |
+| Public URLs | `HOST_NAME`, `PROTOCOL` | `https` for public deployments; the private Web image derives its endpoints from the HTTPS browser origin |
 | Database | `POSTGRES_PASSWORD`, `ARVIO_DATABASE_URL`, `ARVIO_DB_POOL_MAX` | Compose maps one DSN to both API variable names |
 | Security | `ARVIO_AUTH_SECRET`, `ARVIO_BLOB_ENCRYPTION_KEY`, `ARVIO_CREDENTIAL_ENCRYPTION_KEY`, `APP_ANON_KEY` | Persist and back up; different formats for different keys |
 | Accounts | `ARVIO_ALLOW_SIGNUP`, `ARVIO_ADMIN_EMAILS` | Avoid public signups when not needed |
@@ -279,7 +279,7 @@ Use the repository's **[root `.env.example`](.env.example)** as the authoritativ
 | Networking | `ALLOW_PRIVATE_PROXY`, `ARVIO_TRUSTED_PROXY_CIDRS` | Enable private LAN proxy access only with a clear need and appropriate controls |
 | Optional email | `RESEND_API_KEY`, `AUTH_EMAIL_FROM` | Mail delivery is optional; manual/admin password reset remains an alternative |
 
-**`.env` vs Android configuration:** Compose reads root `.env` for substitution; it does **not** automatically rewrite values compiled into Android. Android builds use `secrets.properties` or Gradle properties. Similarly, `NEXT_PUBLIC_*` settings in Next.js are typically embedded at **build time**: rebuild the Web image after changing the public hostname.
+**`.env` vs Android configuration:** Compose reads root `.env` for substitution; it does **not** automatically rewrite values compiled into Android. Android builds use `secrets.properties` or Gradle properties. The private Web image reads deployment URLs at runtime. Update the portal, backend origin settings, proxy, and OIDC redirect URIs together when changing hostnames.
 
 ### Single sign-on with Keycloak
 
@@ -396,7 +396,23 @@ Back up the APK signing keystore and its passwords securely. Keep the private at
 
 ## ARVIO Web build and translations
 
-The current `web/private-cloud.Dockerfile` is a multi-stage Next.js standalone build. Its `ARVIO_PUBLIC_ORIGIN` build argument derives public `/portal` and `/api/cloud` URLs. Changing the public hostname therefore requires **rebuilding** the Web image.
+Build `web/private-cloud.Dockerfile` once with the `web/` build context. The private distribution flag is fixed in the image. No hostname, provider defaults or credentials are required as build arguments. Upgrade older installations by rebuilding Web once and moving old build arguments into the Web service environment.
+
+At https://arvio.example.net:8443 the browser uses https://arvio.example.net:8443/portal/ for login and https://arvio.example.net:8443/api/cloud for synchronization. Both endpoints are available before the public configuration script arrives. Only the private build derives them automatically. The standalone local-profile build stays independent. Serve Web over HTTPS and allow only configured hostnames at the proxy.
+
+| Web service runtime setting | Behavior when unset |
+| --- | --- |
+| `ARVIO_PUBLIC_ORIGIN` | Use the current browser origin including any port |
+| `ARVIO_AUTH_PORTAL_URL` | Append `/portal` to the public origin |
+| `ARVIO_PUBLIC_CLOUD_URL` | Append `/api/cloud` to the public origin |
+| `YOUTUBE_DEFAULT_INVIDIOUS_URL` | No Invidious default |
+| `YOUTUBE_DEFAULT_SPONSORBLOCK_URL` | No SponsorBlock default |
+
+Leave the first three blank for the standard reverse proxy layout. The two endpoint overrides accept HTTPS base paths and take precedence over the common origin. Custom hosts must also support the correct redirects and cross-origin policy. YouTube defaults and the common origin accept only HTTPS origins. Never include credentials, query strings or fragments. Invalid overrides are ignored. Existing profile settings, including explicit disables, take precedence.
+
+The public script at `/api/selfhost-config` must reach Next.js without proxy caching. Recreate the Web container with updated environment values and reload the page after changing them. Legacy runtime names `NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL`, `NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL`, `NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL` and `NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL` remain fallbacks for empty or missing corresponding values. Clear both names to remove a default.
+
+Keep `ARVIO_PRIVATE_CLOUD_ENABLED=true` and `ARVIO_PRIVATE_CLOUD_URL=http://arvio-cloud:3000` on the Web server for the internal authentication proxy. The internal URL is never used as a public default. Keep the existing host and origin settings on the portal and cloud services.
 
 The builder uses **prebuilt translations**. If you see:
 
