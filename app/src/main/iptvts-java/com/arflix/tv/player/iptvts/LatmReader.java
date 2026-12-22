@@ -177,7 +177,6 @@ public final class LatmReader implements ElementaryStreamReader {
     }
   }
 
-  @Override
   public void packetFinished(boolean isEndOfInput) {
     // Do nothing.
   }
