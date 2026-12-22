@@ -497,6 +497,8 @@ This project is intended for self-hosting, including setups exposed to the inter
 
 The project carries the [Apache License 2.0](LICENSE). Dependencies may carry their own licenses; for example, Mediabunny is distributed under **MPL 2.0**. Retain required copyright notices and comply with applicable source-availability obligations when redistributing modified third-party components. Consult the repository's licensing files and the relevant dependency licenses before building distributable images.
 
+See the [fork attribution](NOTICE) and [container licensing inventory](distribution/licensing/README.md) for the pinned upstream revision, changed files, dependency metadata, assets and outstanding distribution checks.
+
 Issues, documentation fixes, and pull requests are welcome. For significant changes, include the affected component, rationale, tests performed, and any migration or backward-compatibility impact. Please keep credentials and private deployment details out of pull requests and bug reports.
 
 ---
