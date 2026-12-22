@@ -1,0 +1,33 @@
+# Optional private update hosting. Combine with compose.yaml.
+services:
+  arvio-cloud:
+    environment:
+      ARVIO_RELEASE_SIGNING_CERT_SHA256: ${ARVIO_RELEASE_SIGNING_CERT_SHA256:-}
+      ARVIO_RELEASE_ROOT: /srv/releases
+      ARVIO_RELEASE_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/updates
+      ARVIO_RELEASE_ATTESTATION_PUBLIC_KEY_PATH: /run/secrets/release-attestation.pub
+    # Both services MUST mount this same host release directory.
+    volumes:
+      - ${ARVIO_RELEASES_DIR:-./private-cloud-updates/releases}:/srv/releases
+      - type: bind
+        source: ${ARVIO_RELEASE_ATTESTATION_PUB_FILE:-./release-attestation.pub}
+        target: /run/secrets/release-attestation.pub
+        read_only: true
+        bind:
+          create_host_path: false
+
+  arvio-update-srv:
+    container_name: arvio-update-srv
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    expose:
+      - "8080"
+    volumes:
+      - ${ARVIO_RELEASES_DIR:-./private-cloud-updates/releases}:/srv/releases:ro
+      - ./private-cloud-updates/nginx.conf:/etc/nginx/nginx.conf:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s

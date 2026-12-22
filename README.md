@@ -100,7 +100,7 @@ One hostname, independent internal containers:
 
 - A Linux server with Docker Engine + Compose v2, or an equivalent OCI/container environment such as Incus Compose.
 - A public hostname, DNS, a valid HTTPS certificate, and a reverse proxy capable of prefix routing and upstream rewrites.
-- Persistent storage for PostgreSQL, session state, and APK releases.
+- Persistent storage for PostgreSQL, session state, and any private APK releases.
 - Network access to the external metadata and tracker services you choose to use.
 - PostgreSQL 17 is provided by the root Compose file; you can instead connect to your own PostgreSQL server if you adapt the Compose configuration.
 - An OIDC provider (such as Keycloak) **only if you want SSO**.
@@ -203,9 +203,17 @@ Create your first account through the portal, then turn public registration back
 
 For Keycloak, see [Single sign-on](#single-sign-on-with-keycloak).
 
-### 3. Prepare the release storage and attestation key
+### 3. Optional private Android updates
 
-The current Compose file expects a shared release directory and a **public** Ed25519 attestation key file, even if you will publish APKs later.
+The default stack needs no APK files, release mounts or signing credentials. Skip this step and the /updates proxy route for server-only deployments. See [container verification](distribution/cloud-portal.md).
+
+**Existing installations serving private updates** should add the following line to their Linux Compose .env before recreating services. This keeps the shared release directory, public key mount and update server active. Keep existing keys and files.
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.android.yaml
+```
+
+Alternatively, use `docker compose -f compose.yaml -f compose.android.yaml` for every command. New installations enabling uploads can initialize the directory and key once. Ensure the container's node user can write the release directory.
 
 ```bash
 mkdir -p private-cloud-updates/releases/updates
@@ -220,7 +228,7 @@ The update upload workflow also requires your APK's release signing certificate 
 
 ### 4. Configure HTTPS routing
 
-Point `HOST_NAME` to your reverse proxy. Configure the four route families shown in [Architecture](#architecture). Pomerium is one supported choice, not a requirement.
+Point `HOST_NAME` to your reverse proxy. Configure the applicable route families shown in [Architecture](#architecture). Pomerium is one supported choice, not a requirement.
 
 Important rules:
 
@@ -256,6 +264,7 @@ curl -i https://arvio.example.net/
 curl -i https://arvio.example.net/api/selfhost-config
 curl -i https://arvio.example.net/portal/
 curl -i https://arvio.example.net/portal/portal-config.js
+# Only when hosting private Android updates
 curl -i https://arvio.example.net/updates/latest.json
 ```
 

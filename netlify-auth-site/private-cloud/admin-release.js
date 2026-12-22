@@ -60,6 +60,9 @@ async function list(event) {
   if(event.httpMethod!=="GET")return json(405,{error:"method_not_allowed"});
   const auth=await requireAdmin(event);if(auth.error)return auth.error;
   try {
+    if (!process.env.ARVIO_RELEASE_BASE_URL) {
+      return json(200, { configured: false, latest: null, releases: [] });
+    }
     const root=RELEASE_ROOT();const latest=await latestManifest(root);
     const entries=await fsp.readdir(path.join(root,"updates")).catch(e=>e.code==="ENOENT"?[]:Promise.reject(e));
     const releases=entries.filter(x=>/^arvio-private-\d+\.apk$/.test(x)).sort((a,b)=>Number(b.match(/\d+/)[0])-Number(a.match(/\d+/)[0])).slice(0,100);
@@ -70,6 +73,10 @@ async function upload(req,res) {
   const reply=result=>{res.statusCode=result.statusCode;for(const [k,v] of Object.entries(result.headers||{}))res.setHeader(k,v);res.end(result.body)};
   if(req.method!=="POST"){reply(json(405,{error:"method_not_allowed"}));return;}
   const auth=await requireAdmin({headers:req.headers});if(auth.error){reply(auth.error);return;}
+  if (!process.env.ARVIO_RELEASE_BASE_URL) {
+    reply(json(404, { error: "private_releases_disabled" }));
+    return;
+  }
   let pending=null,lockHandle=null,lockFile=null;
   try {
     const release=parseAttestation(req.headers),root=RELEASE_ROOT(),url=baseUrl();

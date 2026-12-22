@@ -26,6 +26,11 @@ const attribution = read(head, 'NOTICE').toString('utf8');
 for (const line of [upstream.copyright, upstream.repository, 'https://github.com/mzoookle/ARVIO-Private-Cloud']) {
   if (!attribution.split(/\r?\n/).includes(line)) throw Error('Review fork NOTICE: missing ' + line);
 }
+for (const file of ['LICENSE', 'NOTICE']) {
+  if (!read(head, file).equals(read(head, 'netlify-auth-site/licenses/' + file))) {
+    throw Error('Refresh the cloud and portal license copy of ' + file);
+  }
+}
 const base = upstream.commit;
 if (!/^[a-f0-9]{40}$/.test(base)) throw Error('Expected a pinned upstream commit');
 try {
@@ -94,7 +99,7 @@ for (const [image, path] of [['arvio-portal','netlify-auth-site/assets'], ['arvi
 }
 report('assets.tsv', ['image','path','bytes','sha256'], assets);
 const files = ['netlify-auth-site/private-cloud/Dockerfile','netlify-auth-site/Dockerfile','web/private-cloud.Dockerfile'];
-const inputs = [...files, ...paths.flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml'];
+const inputs = [...files, ...paths.flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml', 'compose.android.yaml', 'netlify-auth-site/.dockerignore'];
 report('inputs.tsv', ['path','sha256'], inputs.map(path => [path, sha(read(head, path))]));
 for (const [name, contents] of rows) {
   if (mode === '--write') writeFileSync(dir + name, contents);

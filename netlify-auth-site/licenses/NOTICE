@@ -1,0 +1,15 @@
+ARVIO Private Cloud
+https://github.com/mzoookle/ARVIO-Private-Cloud
+
+This independent fork is based on ARVIO.
+Copyright 2024 ARVIO
+https://github.com/ProdigyV21/ARVIO
+
+The ARVIO Private Cloud contributors modified ARVIO to support self-hosted
+accounts, PostgreSQL synchronization, OpenID Connect, administration,
+private tracking services and Directfin integration. The upstream project
+and its contributors do not sponsor or endorse this distribution.
+
+The accompanying LICENSE contains the Apache License, Version 2.0.
+Third-party software, artwork and service marks retain their respective
+licenses and ownership. This notice imposes no additional terms.

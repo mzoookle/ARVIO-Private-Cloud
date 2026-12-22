@@ -14,10 +14,10 @@ ARVIO Private Cloud is an independent fork. See the [fork NOTICE](../../NOTICE) 
 
 | Directory | Added | Modified | Deleted | Main changes |
 | --- | ---: | ---: | ---: | --- |
-| netlify-auth-site | 43 | 7 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
+| netlify-auth-site | 48 | 8 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
 | web | 153 | 152 | 1 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
 
-[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 159 modified files include 84 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
+[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 160 modified files include 84 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
 
 ## Modification notices
 
@@ -25,7 +25,7 @@ The check compares the pinned upstream commit to the chosen Git tree in both ser
 
 | Format | Files | Treatment |
 | --- | ---: | --- |
-| Code, styles, HTML, Markdown and environment example | 75 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
+| Code, styles, HTML, Markdown and environment example | 76 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
 | Cloud package.json | 1 | Top-level arvioModificationNotice field |
 | Translation JSON | 83 | A path-specific .license file beside each modified JSON file, including the manifest and phrase list |
 
@@ -37,11 +37,11 @@ The [REUSE companion convention](https://reuse.software/spec-3.3/) informs the n
 
 | Image | Build context and recipe | Runtime and copied material | Distribution work |
 | --- | --- | --- | --- |
-| arvio-cloud | netlify-auth-site · [private-cloud/Dockerfile](../../netlify-auth-site/private-cloud/Dockerfile) | node:22-alpine, production npm install, Netlify functions and private-cloud directory | Include ARVIO license and fork notice, collect installed and vendored notices, inventory Node and Alpine |
-| arvio-portal | netlify-auth-site · [Dockerfile](../../netlify-auth-site/Dockerfile) | nginx:alpine plus gettext, HTML, assets, Discord callback files, nginx config, template and entrypoint | Include ARVIO license and fork notice, review shipped artwork and scripts, inventory nginx, gettext and Alpine |
+| arvio-cloud | netlify-auth-site · [private-cloud/Dockerfile](../../netlify-auth-site/private-cloud/Dockerfile) | node:22-alpine, production npm install, Netlify functions and private-cloud directory | Includes LICENSE, NOTICE and npm reports. Review missing and vendored notices, Node and Alpine |
+| arvio-portal | netlify-auth-site · [Dockerfile](../../netlify-auth-site/Dockerfile) | nginx:stable-alpine, HTML, assets, Discord callback files, nginx config and entrypoint | Includes LICENSE and NOTICE. Review artwork, scripts, nginx and Alpine |
 | arvio-web | web · [private-cloud.Dockerfile](../../web/private-cloud.Dockerfile) | node:22.23.3-bookworm-slim, Next standalone server, static bundles and public files | Keeps /app/licenses/ARVIO-LICENSE. Add fork notice, dependency notices and applicable source and rebuild materials |
 
-The root LICENSE and NOTICE are outside both build contexts. Stage verified copies before building or change the contexts and COPY rules deliberately. Pin and inspect each final base by platform and digest. Include the applicable texts in the final filesystem and make browser-delivered notices accessible to users. Keep independent licenses for operating system components.
+The root LICENSE and NOTICE are outside both build contexts. The checker verifies copies under netlify-auth-site/licenses for both [server images](../cloud-portal.md). Web still needs its own NOTICE. Pin and inspect each final base by platform and digest. Include the applicable texts in the final filesystem and make browser-delivered notices accessible to users. Keep independent licenses for operating system components.
 
 ## Evidence and gaps
 

@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -14,7 +15,7 @@ function slice(startMarker, endMarker) {
   return html.slice(start, end);
 }
 
-const context = { URL };
+const context = { URL, window: { location: { origin: "https://portal.example.org" }, ARVIO_WEB_ORIGIN: "https://web.example.org" } };
 vm.runInNewContext(`${slice("    function isValidRedirectUri(uri) {", "    const statusEl")}
 ${slice("    function checkoutPlanFrom(uri) {", "    const checkoutPlan")}
 planFrom = checkoutPlanFrom;`, context);
@@ -23,6 +24,7 @@ const planFrom = context.planFrom;
 test("plan buttons on arvio.tv open the account step in checkout mode", () => {
   assert.equal(planFrom("https://web.arvio.tv/?premium_plan=monthly&premium_intent_at=1795950000000"), "monthly");
   assert.equal(planFrom("https://web.arvio.tv/?premium_plan=yearly&utm_source=arvio.tv"), "yearly");
+  assert.equal(planFrom("https://web.example.org/?premium_plan=monthly"), "monthly");
 });
 
 test("other sign-ins keep the normal account page", () => {

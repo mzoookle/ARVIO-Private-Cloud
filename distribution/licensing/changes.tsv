@@ -1,10 +1,13 @@
 status	path
+A	netlify-auth-site/.dockerignore
 A	netlify-auth-site/Dockerfile
 A	netlify-auth-site/account-security.html
 A	netlify-auth-site/admin.html
 M	netlify-auth-site/delete-account.html
 D	netlify-auth-site/docs/addon-sync.md
 M	netlify-auth-site/index.html
+A	netlify-auth-site/licenses/LICENSE
+A	netlify-auth-site/licenses/NOTICE
 M	netlify-auth-site/netlify/functions/_backend.js
 A	netlify-auth-site/netlify/functions/_oidc.js
 M	netlify-auth-site/netlify/functions/_sync-merge.js
@@ -24,9 +27,9 @@ A	netlify-auth-site/netlify/functions/oidc-link-start.js
 A	netlify-auth-site/netlify/functions/oidc-start.js
 A	netlify-auth-site/netlify/functions/provider-coordinator.js
 A	netlify-auth-site/nginx-portal.conf
+A	netlify-auth-site/nginx.conf
 A	netlify-auth-site/oidc-callback.html
 M	netlify-auth-site/package.json
-A	netlify-auth-site/portal-config.js.template
 A	netlify-auth-site/portal-entrypoint.sh
 A	netlify-auth-site/private-cloud/Dockerfile
 A	netlify-auth-site/private-cloud/admin-common.js
@@ -46,6 +49,7 @@ A	netlify-auth-site/private-cloud/provider-coordinator.js
 A	netlify-auth-site/private-cloud/reset-password.js
 A	netlify-auth-site/private-cloud/runtime-store.js
 A	netlify-auth-site/private-cloud/server.js
+A	netlify-auth-site/scripts/cloud-notices.mjs
 D	netlify-auth-site/tests/account-deletion.test.js
 D	netlify-auth-site/tests/account-sync-iptv.test.js
 D	netlify-auth-site/tests/account-sync-merge.test.js
@@ -55,6 +59,8 @@ D	netlify-auth-site/tests/account-sync-tracking.test.js
 D	netlify-auth-site/tests/account-sync-watchlist.test.js
 D	netlify-auth-site/tests/addon-wipe-guard.test.js
 D	netlify-auth-site/tests/catalog-packs-submit.test.js
+M	netlify-auth-site/tests/checkout-mode.test.js
+A	netlify-auth-site/tests/container-runtime.test.js
 D	netlify-auth-site/tests/discord-auth.test.js
 D	netlify-auth-site/tests/discord-callback-flow.test.js
 D	netlify-auth-site/tests/discord-premium-store.test.js

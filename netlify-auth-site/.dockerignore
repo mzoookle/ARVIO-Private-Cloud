@@ -1,0 +1,17 @@
+**
+!package.json
+!package-lock.json
+!licenses/LICENSE
+!licenses/NOTICE
+!scripts/cloud-notices.mjs
+!netlify/functions/**/*.js
+!netlify/functions/**/*.mjs
+!private-cloud/*.js
+!private-cloud/migrations/*.sql
+!*.html
+!assets/*.png
+!discord/**/*.html
+!discord/**/*.js
+!nginx-portal.conf
+!nginx.conf
+!portal-entrypoint.sh
