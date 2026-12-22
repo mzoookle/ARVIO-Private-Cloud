@@ -5,6 +5,7 @@ import { loadStored, saveStored } from "../storage";
 import type { Profile } from "../types";
 import { authClient } from "./clients";
 import { ACTIVE_PROFILE_KEY, PROFILES_KEY, resetDifferentAccount } from "./profiles";
+import { config } from "../config";
 import type { StoreCore } from "./core";
 import type { useRefreshData } from "./refresh";
 
