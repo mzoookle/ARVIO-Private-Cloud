@@ -27,4 +27,4 @@ Cloud collects npm.json, npm-notices.txt and npm-review.json under /app/licenses
 docker run --rm --network none --entrypoint cat localhost/arvio-cloud /app/licenses/npm-review.json
 ```
 
-A package without a top-level notice file or declared license needs additional review. The report does not inspect every bundled source file. Resolve missing texts, inspect vendored code, review artwork and inventory base image components before public distribution. The Apache label describes the fork. The base recipes pin multi-platform manifests. Recheck digests and rerun the image tests when updating them.
+The build fails on unresolved cloud notices. Two version-specific README grants are checked for pg-types and pgpass. The final review array should be empty. The report does not inspect every bundled source file. Resolve missing texts, inspect vendored code, review artwork and inventory base image components before public distribution. The Apache label describes the fork. The base recipes pin multi-platform manifests. Recheck digests and rerun the image tests when updating them.

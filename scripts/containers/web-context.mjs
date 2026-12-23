@@ -24,7 +24,7 @@ const paths = [
     'runtime-asset-inventory.mjs', 'collect-licenses.mjs', 'unraid-dependency-audit.mjs',
     'distribution-index.mjs'
   ].map(name => 'web/scripts/' + name),
-  'web/distribution-sources/runtime', 'web/distribution-sources/codecs',
+  'web/distribution-sources/notices', 'web/distribution-sources/runtime', 'web/distribution-sources/codecs',
   'web/distribution-sources/DISTRIBUTION-LICENSE.txt', 'web/Dockerfile', 'web/.dockerignore',
   'web/LICENSE', 'web/NOTICE', 'web/next-env.d.ts', 'web/next.config.mjs', 'web/tsconfig.json',
   'web/package.json', 'web/package-lock.json', 'web/package-lock.json.license',

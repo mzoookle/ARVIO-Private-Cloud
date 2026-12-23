@@ -2,7 +2,7 @@ FROM node:22-alpine@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f
 
 FROM base AS dependencies
 WORKDIR /app
-COPY package.json package-lock.json ./
+COPY private-cloud/runtime/package.json private-cloud/runtime/package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts --no-audit --no-fund
 COPY scripts/cloud-notices.mjs ./scripts/
 RUN node scripts/cloud-notices.mjs /licenses
@@ -19,9 +19,10 @@ WORKDIR /app
 COPY --from=dependencies /app/node_modules ./node_modules
 COPY --from=dependencies /licenses/ /app/licenses/
 COPY licenses/LICENSE licenses/NOTICE /app/licenses/
-COPY package.json package-lock.json ./
+COPY private-cloud/runtime/package.json private-cloud/runtime/package-lock.json ./
 COPY netlify/functions ./netlify/functions
 COPY private-cloud ./private-cloud
+RUN node private-cloud/check-routes.js
 EXPOSE 3000
 USER node
 HEALTHCHECK --interval=15s --timeout=5s --start-period=65s --retries=5 \

@@ -74,7 +74,12 @@ console.log('Modification notices:', coverage);
 report('changes.tsv', ['status', 'path'], changes);
 
 const packages = [];
-for (const [image, path] of [['arvio-cloud', paths[0]], ['arvio-web', paths[1]]]) {
+const cloudDir = paths[0] + '/private-cloud/runtime';
+const parentLock = JSON.parse(read(head, paths[0] + '/package-lock.json')).packages;
+const evidenceDir = 'web/distribution-sources/notices/';
+const evidence = JSON.parse(read(head, evidenceDir + 'evidence.json'));
+const used = new Set();
+for (const [image, path] of [['arvio-cloud', cloudDir], ['arvio-web', paths[1]]]) {
   const lock = JSON.parse(read(head, path + '/package-lock.json'));
   const manifest = JSON.parse(read(head, path + '/package.json'));
   if (lock.lockfileVersion !== 3 || !lock.packages?.['']) throw Error('Review lock format: ' + path);
@@ -84,12 +89,30 @@ for (const [image, path] of [['arvio-cloud', paths[0]], ['arvio-web', paths[1]]]
     const name = key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
     const direct = key === 'node_modules/' + name && [manifest.dependencies, manifest.optionalDependencies]
       .some(deps => Object.hasOwn(deps ?? {}, name));
-    const license = typeof pkg.license === 'string' && pkg.license.trim() || 'NOASSERTION';
+    if (path === cloudDir) {
+      const original = parentLock[key];
+      if (!original || !pkg.integrity || original.dev ||
+          ['version', 'resolved', 'integrity', 'license'].some(field => original[field] !== pkg[field])) {
+        throw Error('Cloud runtime dependency drift from main lock: ' + key);
+      }
+    }
+    const declared = typeof pkg.license === 'string' && pkg.license.trim();
+    let license = declared;
+    let source = 'lock';
+    if (!declared) {
+      const item = path === 'web' && evidence[key];
+      if (!item || !item.license || !item.integrity || item.integrity !== pkg.integrity ||
+          item.version !== pkg.version || !item.source) throw Error('Review license metadata for ' + key);
+      source = item.source;
+      license = item.license;
+      used.add(key);
+    }
     packages.push([image, key, pkg.name || name, pkg.version, direct ? 'direct' : 'transitive',
-      pkg.optional ? 'yes' : 'no', license]);
+      pkg.optional ? 'yes' : 'no', license, source]);
   }
 }
-report('npm.tsv', ['image','lock_path','name','version','dependency','optional','declared_license'], packages);
+if (used.size !== Object.keys(evidence).length) throw Error('Remove stale web license evidence');
+report('npm.tsv', ['image','lock_path','name','version','dependency','optional','license','evidence'], packages);
 
 const assets = [];
 for (const [image, path] of [['arvio-portal','netlify-auth-site/assets'], ['arvio-web','web/public']]) {
@@ -100,7 +123,9 @@ for (const [image, path] of [['arvio-portal','netlify-auth-site/assets'], ['arvi
 }
 report('assets.tsv', ['image','path','bytes','sha256'], assets);
 const files = ['netlify-auth-site/private-cloud/Dockerfile','netlify-auth-site/Dockerfile','web/private-cloud.Dockerfile', 'web/Dockerfile', 'web/.dockerignore', 'scripts/containers/web-context.mjs'];
-const inputs = [...files, ...paths.flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml', 'compose.android.yaml', 'netlify-auth-site/.dockerignore'];
+const noticeFiles = split(text('ls-tree', '-rz', '--name-only', head, '--', evidenceDir));
+const inputs = [...files, ...noticeFiles, 'web/scripts/collect-licenses.mjs', 'netlify-auth-site/scripts/cloud-notices.mjs',
+  'netlify-auth-site/private-cloud/check-routes.js', ...[...paths, cloudDir].flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml', 'compose.android.yaml', 'netlify-auth-site/.dockerignore'];
 report('inputs.tsv', ['path','sha256'], inputs.map(path => [path, sha(read(head, path))]));
 for (const [name, contents] of rows) {
   if (mode === '--write') writeFileSync(dir + name, contents);
@@ -110,5 +135,5 @@ for (const [name, contents] of rows) {
   }
   console.log(name, contents.split('\n').length - 2, 'records');
 }
-console.log('Missing license metadata:', packages.filter(p => p.at(-1) === 'NOASSERTION').length);
+console.log('Version-pinned supplemental license records:', used.size);
 console.log('Compared inputs at', head, 'to', base);

@@ -34,6 +34,7 @@ A	netlify-auth-site/portal-entrypoint.sh
 A	netlify-auth-site/private-cloud/Dockerfile
 A	netlify-auth-site/private-cloud/admin-common.js
 A	netlify-auth-site/private-cloud/admin-release.js
+A	netlify-auth-site/private-cloud/check-routes.js
 A	netlify-auth-site/private-cloud/create-account.js
 A	netlify-auth-site/private-cloud/migrate.js
 A	netlify-auth-site/private-cloud/migrations/000_arvio_cloud_core.sql
@@ -48,6 +49,8 @@ A	netlify-auth-site/private-cloud/postgres-blob-store.js
 A	netlify-auth-site/private-cloud/provider-coordinator.js
 A	netlify-auth-site/private-cloud/reset-password.js
 A	netlify-auth-site/private-cloud/runtime-store.js
+A	netlify-auth-site/private-cloud/runtime/package-lock.json
+A	netlify-auth-site/private-cloud/runtime/package.json
 A	netlify-auth-site/private-cloud/server.js
 A	netlify-auth-site/scripts/cloud-notices.mjs
 D	netlify-auth-site/tests/account-deletion.test.js
@@ -137,6 +140,11 @@ A	web/components/youtube/useDirectfinProgress.ts
 A	web/components/youtube/youtube-web-player.css
 A	web/components/youtube/youtube.css
 M	web/distribution-sources/DISTRIBUTION-LICENSE.txt
+A	web/distribution-sources/notices/additional.txt
+A	web/distribution-sources/notices/buffers.txt
+A	web/distribution-sources/notices/callsite.txt
+A	web/distribution-sources/notices/evidence.json
+A	web/distribution-sources/notices/whatwg-node.txt
 D	web/distribution-sources/unraid/package-lock.json
 D	web/distribution-sources/unraid/package.json
 M	web/lib/addons.ts
@@ -375,6 +383,7 @@ M	web/public/i18n/zh-TW.json
 A	web/public/i18n/zh-TW.json.license
 D	web/public/tg-stream-sw.js
 M	web/scripts/check-i18n-ui.cjs
+M	web/scripts/collect-licenses.mjs
 M	web/scripts/distribution-index.mjs
 M	web/scripts/selfhost.mjs
 M	web/scripts/translation-sources.mjs

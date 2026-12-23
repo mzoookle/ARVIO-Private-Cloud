@@ -14,10 +14,10 @@ ARVIO Private Cloud is an independent fork. See the [fork NOTICE](../../NOTICE) 
 
 | Directory | Added | Modified | Deleted | Main changes |
 | --- | ---: | ---: | ---: | --- |
-| netlify-auth-site | 48 | 8 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
-| web | 156 | 173 | 13 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
+| netlify-auth-site | 51 | 8 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
+| web | 161 | 174 | 13 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
 
-[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 181 modified files include 86 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
+[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 182 modified files include 86 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
 
 ## Modification notices
 
@@ -25,7 +25,7 @@ The check compares the pinned upstream commit to the chosen Git tree in both ser
 
 | Format | Files | Treatment |
 | --- | ---: | --- |
-| Code, styles, HTML, documentation, Docker and environment files | 95 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
+| Code, styles, HTML, documentation, Docker and environment files | 96 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
 | Cloud and web package.json | 2 | Top-level arvioModificationNotice field |
 | Translation JSON and web lockfile | 84 | A path-specific .license file beside each modified JSON file, including the manifest and phrase list alongside the web package lock |
 
@@ -46,11 +46,19 @@ The checker verifies LICENSE and NOTICE in the cloud, portal and web contexts. R
 ## Evidence and gaps
 
 - [Tree IDs](trees.tsv) cover both directories. [Input hashes](inputs.tsv) identify the recipes, manifests, locks and Compose file reviewed. [Assets](assets.tsv) records SHA-256 and byte counts for three portal images and 198 original web/public assets and 56 companion notices. Review the ARVIO marks, third-party logos, avatars, badges, scripts and metadata for provenance. Compare generated public assets and browser bundles separately after building.
-- [npm inventory](npm.tsv) includes each non-dev lock path once per image, including optional binaries for multiple platforms. The cloud lock has 72 such entries and the web lock has 180. Portal has no npm install. These are candidates. Bundling, build-time dependencies, platform selection and Next.js tracing can all change what ships. Collect actual notices, transitive and vendored code and the final package inventory in each built image.
-- NOASSERTION means missing license metadata in this lockfile. It says nothing about permission. The cloud gap is callsite 1.0.0. Web has 28 gaps including qrcode 1.5.4. Check exact-version archives, license files and source provenance for retained components. Confirm attribution for caniuse-lite if distributed.
+- [npm inventory](npm.tsv) includes each non-dev lock path once per image, including optional binaries for multiple platforms. The private cloud runtime lock has 15 such entries and the web lock has 180. Portal has no npm install. These are candidates. Bundling, build-time dependencies, platform selection and Next.js tracing can all change what ships. Collect actual notices, transitive and vendored code and the final package inventory in each built image.
+- The evidence column distinguishes lock declarations from [supplemental web records](../../web/distribution-sources/notices/evidence.json). For 26 packages the collector checks the installed declaration and hashes the corresponding notice file. Two packages need external evidence, described below. Integrity pins bind the records to the reviewed archives. Keep the original lockfile declarations unchanged.
 - Review Mediabunny and its three codec packages (1.55.7, MPL-2.0 in the lock), embedded FFmpeg builds and native Sharp/libvips. Inspect actual binaries, configuration, license versions and applicable source, relinking and notice requirements. The distribution build reuses upstream codec and runtime source checks. Review the [packaging steps](../web.md) against the actual built image.
 - The web lock excludes Telegram and its AES dependency. Keep the build output audit and inspect the source archive after each fork sync.
 - The private web image derives public portal and cloud URLs from the browser origin and uses the existing self-host runtime configuration for public defaults. Keep credentials, deployment configuration and private keys out of source archives and image layers.
+
+## Supplemental evidence and limits
+
+- callsite 1.0.0 declares MIT in Readme.md. Its index.js matched the [upstream revision](https://github.com/tj/callsite/tree/5942832a8e22d05f6d9450c688e2bb76f3b5a333) byte for byte. The distribution includes that revision's LICENSE.
+- buffers 0.1.1 omits license metadata. The [Debian copyright record for that version](https://sources.debian.org/copyright/license/node-buffers/0.1.1-2/) identifies James Halliday and MIT, and cites upstream commit 1b745ee35d33eb166e15ef1866073a07c6d7de87. The supplemental notice carries the attribution and MIT grant. Keep this external attribution visible during release review.
+- For packages with a declaration but no standalone notice, the web collection adds the [whatwg-node repository license](https://github.com/ardatan/whatwg-node/blob/60e1a1493e73384c2c54d5bfcae9f6ef710346cd/LICENSE), additional MIT terms with package and author information, and the installed Linux libvips attribution table. Supplemental author details are not a finding of copyright ownership. Check original authorship, vendored code and artwork separately before public release.
+- The cloud image installs from netlify-auth-site/private-cloud/runtime. Its 15 pinned packages match the parent lock's paths, versions, URLs, integrity values and declarations. Keep the broader parent manifest for hosted tooling and tests. Update the runtime lock alongside it when changing pg, ipaddr.js or their transitive dependencies. For pg-types and pgpass the complete license is in README.md. The collector checks and preserves those files.
+- The [verification workflow](../verification.md) checks the reported inputs and runs image tests. Passing these checks records evidence for the reviewed versions. It cannot certify redistribution rights.
 
 ## Reproduce the inventory
 

@@ -16,6 +16,14 @@ for (const path of Object.keys(installed).sort()) {
   const files = readdirSync(path, { withFileTypes: true })
     .filter(file => file.isFile() && /^(licen[cs]e|notice|copying|copyright)/i.test(file.name))
     .map(file => file.name).sort();
+  // These releases carry the full MIT grant at the end of their README.
+  if (!files.length && ['pg-types@2.2.0', 'pgpass@1.0.5'].includes(name + '@' + version)) {
+    const readme = readFileSync(join(path, 'README.md'), 'utf8');
+    if (!/Copyright \(c\)[\s\S]+Permission is hereby granted[\s\S]+THE SOFTWARE IS PROVIDED[\s\S]+DEALINGS IN THE SOFTWARE/i.test(readme.replace(/\s+/g, " "))) {
+      throw Error('Incomplete README notice for ' + path);
+    }
+    files.push('README.md');
+  }
   inventory.push({ path, name, version, license: license || 'NOASSERTION', files });
   for (const file of files) {
     notices.push('=== ' + name + '@' + version + ' / ' + file + ' ===\n' +
@@ -28,4 +36,5 @@ writeFileSync(join(output, 'npm.json'), JSON.stringify(inventory, null, 2) + '\n
 writeFileSync(join(output, 'npm-notices.txt'), notices.join('\n\n'));
 const gaps = inventory.filter(pkg => !pkg.files.length || pkg.license === 'NOASSERTION');
 writeFileSync(join(output, 'npm-review.json'), JSON.stringify(gaps, null, 2) + '\n');
+if (gaps.length) throw Error('Review missing cloud notices: ' + gaps.map(pkg => pkg.name).join(', '));
 console.log(inventory.length, 'installed packages,', gaps.length, 'need additional notice review');

@@ -45,6 +45,7 @@ done
 docker exec "$prefix-cloud" node -e '
   const packages = require("/app/licenses/npm.json");
   if (!packages.some(p => p.name === "pg")) process.exit(1);
+  if (require("/app/licenses/npm-review.json").length) process.exit(1);
   console.log(packages.length, "packages,", require("/app/licenses/npm-review.json").length, "need notice review");
 '
 docker exec "$prefix-portal" sh -ec '

@@ -29,12 +29,15 @@ assert.doesNotMatch(config, /telegram|aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/i);
 for (const pkg of ['telegram', '@cryptography/aes']) assert.ok(!existsSync('node_modules/' + pkg));
 const base = 'distribution-sources/';
 for (const name of ['index.html', 'NOTICE.txt', 'ARVIO-LICENSE.txt', 'codecs/manifest.json',
-  'runtime/runtime-downloads.json', 'notices/private-audit.json', 'arvio-source.json']) {
+  'runtime/runtime-downloads.json', 'notices/supplemental/evidence.json', 'notices/private-audit.json', 'arvio-source.json']) {
   const response = await get(base + name);
   assert.equal(response.status, 200, name);
   assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync('public/' + base + name));
 }
 const { files } = await (await get(base + 'files.json')).json();
+for (const name of ["evidence.json", "callsite.txt", "buffers.txt", "whatwg-node.txt", "additional.txt", "libvips.md"]) {
+  assert.ok(files.some(item => item.path === "notices/supplemental/" + name), name);
+}
 assert.ok(files.some(item => item.path === 'arvio-source.tar.gz'));
 for (const file of files) {
   const bytes = readFileSync('public/' + base + file.path);

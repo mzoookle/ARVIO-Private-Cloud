@@ -7,6 +7,8 @@
 !netlify/functions/**/*.js
 !netlify/functions/**/*.mjs
 !private-cloud/*.js
+!private-cloud/runtime/package.json
+!private-cloud/runtime/package-lock.json
 !private-cloud/migrations/*.sql
 !*.html
 !assets/*.png
