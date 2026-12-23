@@ -1,9 +1,8 @@
-// App store (lib/store.tsx): All store state (useState/useRef) and the small effects that keep refs, catalogs and
-// Telegram in sync. Every other store hook receives this object.
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
+// App store (lib/store.tsx): All store state (useState/useRef) and effects that keep refs and catalogs in sync. Every other store hook receives this object.
 import { applyPendingWatchlist } from "../watchlistOutbox";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useManagedConfiguration } from "./managed";
-import { config } from "../config";
 import { mergeCatalogs } from "../catalogs";
 import { saveCloudTrackingSelection } from "../cloud";
 import { reportHomeServerPlayback } from "../homeServerPlayback";
@@ -214,25 +213,6 @@ export function useStoreCore(initialView?: AppView) {
     mdblistDeviceCodeRef.current = mdblistDeviceCode;
   }, [mdblistDeviceCode]);
   useEffect(() => { setMdblistDeviceCode(null); }, [activeProfileId]);
-
-  // Restore a saved Telegram (browser GramJS) session and prep the streaming
-  // service worker so a connected user's sources resolve and play after a
-  // reload — the browser equivalent of Android re-opening its TDLib database.
-  useEffect(() => {
-    if (!config.telegramEnabled) return;
-    void (async () => {
-      try {
-        const tg = await import("@/lib/telegram");
-        await tg.restoreSession();
-        // Only pre-warm the streaming service worker for users who are actually
-        // connected — no need to register a worker for accounts that never link
-        // Telegram (a first play still registers it lazily via registerStream).
-        if (tg.isConnected()) void tg.initTelegramStreaming();
-      } catch {
-        /* Telegram is optional; a failure just leaves it disconnected. */
-      }
-    })();
-  }, []);
 
   useEffect(() => {
     mdblistClient.onTokenRefreshed = async (profileId, token) => {

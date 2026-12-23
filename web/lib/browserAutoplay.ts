@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { isUncachedDebridStream } from './debrid';
 import { playbackPlan } from './streamCompatibility';
 import { compareForBrowser } from './sourceRank';

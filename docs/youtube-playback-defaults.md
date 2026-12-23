@@ -11,13 +11,13 @@ YOUTUBE_DEFAULT_INVIDIOUS_URL=https://invidious.example.net
 YOUTUBE_DEFAULT_SPONSORBLOCK_URL=https://sponsorblock.example.net
 ```
 
-Web: for source builds add optional values to `web/.env` or the build environment before `npm run build`. For the repository Compose deployment put them in the root `.env` (or exported environment); Compose passes them to the Web image build:
+For the private Web image set these runtime variables in the Web service environment or root Compose `.env` file.
 
 ```dotenv
-NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL=https://invidious.example.net
-NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL=https://sponsorblock.example.net
+YOUTUBE_DEFAULT_INVIDIOUS_URL=https://invidious.example.net
+YOUTUBE_DEFAULT_SPONSORBLOCK_URL=https://sponsorblock.example.net
 ```
 
-For Compose, rebuild and recreate `arvio-web` after changing them (for example `docker compose build arvio-web` then `docker compose up -d arvio-web`). An unset or blank build argument provides no default. Existing user overrides and explicit disables are unchanged.
+Recreate the Web container and reload the browser. The private image uses `/api/selfhost-config` to deliver public HTTPS origins. The old `NEXT_PUBLIC_` names remain runtime fallbacks when the corresponding new setting is empty. Clear both names to remove a deployment default. Saved user choices, including explicit disables, take precedence. A profile that disabled a server can enable it by saving a non-empty origin. No schema change is needed.
 
-These client-visible environment variables are embedded at build time. Changing them requires rebuilding; user changes via Settings do not. Never put credentials in them. HTTPS and CORS requirements for Web are unchanged. If a profile previously disabled a server, explicitly save a non-empty origin to enable it again. No schema migration is necessary.
+Hosted source builds continue using the `NEXT_PUBLIC_` names during compilation. The Android build is separate.

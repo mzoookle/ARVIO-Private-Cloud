@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // App store (lib/store.tsx): Starting playback: browser or external player, the next episode, trailers, Live TV and catch-up.
 import { resolveStalkerChannel } from "../stalker";
 import { browserAutoplayCandidates } from "../browserAutoplay";

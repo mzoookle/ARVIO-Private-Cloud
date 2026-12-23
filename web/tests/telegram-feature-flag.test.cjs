@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -11,17 +12,6 @@ const { sourceOf, storeSource } = require('./sources.cjs');
 // test VM modules the same realm for existing instanceof Error handling.
 const disabledGlobals = { Error, process: { env: { NEXT_PUBLIC_TELEGRAM_ENABLED: 'false' } } };
 const source = relative => sourceOf(relative);
-
-test('Telegram is enabled by default, including ordinary self-hosting, and disabled only by the build flag', () => {
-  for (const env of [{}, { NEXT_PUBLIC_TELEGRAM_ENABLED: 'true' }, { NEXT_PUBLIC_SELF_HOSTED: 'true' }]) {
-    assert.equal(load('lib/config.ts', {}, { process: { env } }).config.telegramEnabled, true);
-  }
-  const disabled = load('lib/config.ts', {}, {
-    ...disabledGlobals,
-    window: { __ARVIO_SELFHOST_CONFIG__: { telegramApiId: '123456', telegramApiHash: 'a'.repeat(32) } }
-  });
-  assert.equal(disabled.config.telegramEnabled, false, 'runtime credentials cannot override the build flag');
-});
 
 test('saved Telegram source recognition handles missing or malformed shape and absolute or original URLs', () => {
   const enabled = load('lib/config.ts');
@@ -40,40 +30,9 @@ test('saved Telegram source recognition handles missing or malformed shape and a
     { url: 'blob:https://new-install.example/id', originalUrl: '/tg-stream/old-id' }]) {
     assert.equal(disabled.isTelegramSource(value), true);
     assert.equal(disabled.isDisabledTelegramSource(value), true);
-    assert.throws(() => disabled.assertTelegramSourceAvailable(value), /Telegram is not available in this Unraid preview/);
-    assert.equal(enabled.isDisabledTelegramSource(value), false);
-    assert.doesNotThrow(() => enabled.assertTelegramSourceAvailable(value));
+    assert.throws(() => disabled.assertTelegramSourceAvailable(value), /Telegram is not available in ARVIO Private Cloud/);
+    assert.throws(() => enabled.assertTelegramSourceAvailable(value), /Telegram is not available/);
   }
-});
-
-test('disabled Telegram module preserves its surface without executable SDK imports or side effects', async () => {
-  const forbidden = () => assert.fail('Disabled Telegram must not access a SDK, network, storage or service worker');
-  const api = load('lib/telegram-disabled.ts', {}, {
-    ...disabledGlobals, fetch: forbidden,
-    window: { localStorage: new Proxy({}, { get: forbidden }) },
-    navigator: { serviceWorker: new Proxy({}, { get: forbidden }) }
-  });
-  assert.equal(api.TELEGRAM_ADDON_ID, 'telegram_native');
-  assert.equal(api.TELEGRAM_ADDON_NAME, 'Telegram');
-  assert.equal(api.isConnected(), false);
-  assert.equal(api.isTelegramConfigured(), false);
-  const states = [];
-  const unsubscribe = api.subscribe(state => { states.push(state); state.message = 'Mutated caller copy'; });
-  assert.equal(states.length, 1);
-  assert.equal(api.getAuthState().k, 'error');
-  assert.match(api.getAuthState().message, /Telegram is not available/);
-  unsubscribe();
-  await api.restoreSession();
-  await api.disconnect();
-  api.resetToIdle();
-  assert.equal((await api.resolveTelegramSources({}, 1, 1)).length, 0);
-  await assert.rejects(api.startQrAuth(), /Telegram is not available/);
-  await assert.rejects(api.startPhoneAuth('+1234567890'), /Telegram is not available/);
-  await assert.rejects(api.initTelegramStreaming(), /Telegram is not available/);
-  assert.throws(() => api.submitCode('12345'), /Telegram is not available/);
-  assert.throws(() => api.submitPassword('not-a-real-password'), /Telegram is not available/);
-  const js = ts.transpileModule(source('lib/telegram-disabled.ts'), { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText;
-  assert.doesNotMatch(js, /require\(["'](?:telegram|\.\/telegram\/)/, 'type-only imports must be erased');
 });
 
 test('disabled Telegram preparation rejects before ordinary playback or provider work', async () => {
@@ -97,7 +56,7 @@ test('ordinary playback preparation is unchanged when the Telegram flag is absen
     './streamCompatibility': { playbackPlan: () => ({ route: 'here', method: 'direct' }), streamTransport: () => 'mp4', streamContainer: () => 'mp4' },
     './homeServerPlayback': {}, './resolver': { declaredHeaderRelayUrl: () => null }
   });
-  const stream = { addonId: 'telegram_native', url: '/tg-stream/existing-id' };
+  const stream = { addonId: 'addon', url: 'https://example.org/movie.mp4' };
   const result = await api.prepareBrowserStream(stream, {});
   assert.equal(result.url, stream.url);
   assert.equal(result.addonId, stream.addonId);
@@ -123,30 +82,10 @@ test('new and saved managed Telegram downloads fail clearly before file or netwo
   assert.match(api.downloadEntries()[0].error, /Telegram is not available/);
 });
 
-test('settings navigation and direct render hide Telegram only in disabled builds', () => {
-  const settings = source('components/settings/SettingsScreen.tsx');
-  const declarations = settings.match(/const SECTIONS = [\s\S]*?const VISIBLE_SECTIONS = [^;]+;/)?.[0];
-  assert.ok(declarations);
-  const icons = ['Cloud','Crown','User','Link2','Play','Languages','Captions','Bot','Puzzle','ListVideo','Tv','Server','Send','Database','Palette','Monitor','Info'];
-  for (const enabled of [true, false]) {
-    const context = { config: { telegramEnabled: enabled }, module: { exports: null }, ...Object.fromEntries(icons.map(name => [name, {}])) };
-    const js = ts.transpileModule(declarations + '\nmodule.exports = VISIBLE_SECTIONS.map(section => section.id);', { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-    vm.runInNewContext(js, context);
-    assert.equal(context.module.exports.includes('telegram'), enabled);
-    assert.equal(context.module.exports.includes('credits'), true);
-  }
-  assert.doesNotMatch(settings, /[^_]SECTIONS\.(map|filter)\(\(s\)/, 'navigation and search must use the filtered list');
-  assert.match(settings, /VISIBLE_SECTIONS\.filter\(\(s\) => s\.group === group\)/);
-  assert.match(settings, /case "telegram":\s*return config\.telegramEnabled \? <TelegramSection \/> : null/);
-  const telegram = source('components/settings/sections/Telegram.tsx');
-  assert.match(telegram, /useEffect\(\(\) => \{\s*if \(!config\.telegramEnabled\) return;\s*let unsub/);
-});
-
-test('store imports use the disabled-build alias and saved-source actions are guarded', () => {
+test('Telegram imports are absent and saved-source actions are guarded', () => {
   const store = source('lib/store.tsx');
   assert.doesNotMatch(store, /import\(["']\.\/telegram["']\)/);
-  assert.equal((store.match(/import\("@\/lib\/telegram"\)/g) || []).length, 2);
-  assert.match(store, /const appendTelegramSources = [\s\S]*?if \(!config\.telegramEnabled\) return Promise\.resolve/);
+  assert.doesNotMatch(store, /appendTelegramSources|lib\/telegram/);
   assert.match(store, /const playStream = [^\n]+\n\s*if \(isDisabledTelegramSource\(stream\)\)/);
   const details = source('components/details/SourcePicker.tsx');
   // Disabled Telegram rows are locked: no primary action and no row actions.

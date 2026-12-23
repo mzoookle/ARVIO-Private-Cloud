@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // What the Music tab plays from and keeps, per profile: the synced server login,
 // music addons and the user's liked songs, favourite albums and playlists (both synced with the
 // Android app through the cloud profile settings).

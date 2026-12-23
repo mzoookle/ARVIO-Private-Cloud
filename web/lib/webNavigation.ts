@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import type { NavSection } from './types';
 export type WebRoute = { section: NavSection; query: string; title: {id:number;mediaType:'movie'|'tv'} | null };
 const sections = new Set(['home','search','watchlist','tv','music','youtube','settings','addons']);

@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { getMediaCapabilities } from "./capabilities";
 import { parseDebridStream } from "./debrid";
 import type { StreamSource } from "./types";

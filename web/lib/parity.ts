@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 export type ParityStatus = "complete" | "partial" | "blocked";
 
 export interface ParityFeature {
@@ -81,14 +82,6 @@ export const parityFeatures: ParityFeature[] = [
     webSource: "homeserver",
     status: "partial",
     browserDifference: "Plex/Jellyfin/Emby/Silo libraries, episodes and playback negotiation are implemented. Server permissions, reachability and conversion capability remain provider-specific."
-  },
-  {
-    id: "telegram",
-    area: "Telegram",
-    androidSource: "TelegramRepository + TelegramSourceResolver",
-    webSource: "telegram + telegram-stream service worker",
-    status: "partial",
-    browserDifference: "Native Telegram account connection and source streaming are implemented; service-worker and codec support depend on the browser."
   }
 ];
 

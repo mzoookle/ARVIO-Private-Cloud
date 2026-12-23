@@ -10,7 +10,7 @@ services:
     volumes:
       - arvio-cloud-db:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U arvio -d arvio_cloud"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U arvio -d arvio_cloud"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -44,7 +44,6 @@ services:
       ARVIO_OIDC_ADMIN_GROUP: ${ARVIO_OIDC_ADMIN_GROUP:-/arvio}
       ARVIO_TRUSTED_PROXY_CIDRS: ${ARVIO_TRUSTED_PROXY_CIDRS:-}
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      ARVIO_RELEASE_SIGNING_CERT_SHA256: ${ARVIO_RELEASE_SIGNING_CERT_SHA256:-}
       TMDB_API_KEY: ${TMDB_API_KEY:-}
       TRAKT_CLIENT_ID: ${TRAKT_CLIENT_ID:-}
       TRAKT_CLIENT_SECRET: ${TRAKT_CLIENT_SECRET:-}
@@ -56,17 +55,10 @@ services:
       TV_AUTH_VERIFY_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
       DISCORD_AUTH_VERIFY_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
       ARVIO_PRIVATE_CLOUD_INTERNAL_URL: http://127.0.0.1:3000
-      ARVIO_RELEASE_ROOT: /srv/releases
-      ARVIO_RELEASE_BASE_URL: ${PROTOCOL:-https}://${HOST_NAME}/updates
-      ARVIO_RELEASE_ATTESTATION_PUBLIC_KEY_PATH: /run/secrets/release-attestation.pub
       ARVIO_DB_POOL_MAX: ${ARVIO_DB_POOL_MAX:-6}
       DB_POOL_MAX: ${ARVIO_DB_POOL_MAX:-6}
       ARVIO_MAX_BODY_BYTES: ${ARVIO_MAX_BODY_BYTES:-5242880}
       AUTH_EMAIL_FROM: "${AUTH_EMAIL_FROM:-ARVIO Private Cloud <noreply@example.net>}"
-    # Both services MUST mount this same host release directory.
-    volumes:
-      - ${ARVIO_RELEASES_DIR:-./private-cloud-updates/releases}:/srv/releases
-      - ${ARVIO_RELEASE_ATTESTATION_PUB_FILE:-./release-attestation.pub}:/run/secrets/release-attestation.pub:ro
     depends_on:
       db:
         condition: service_healthy
@@ -101,32 +93,12 @@ services:
       timeout: 5s
       retries: 5
 
-  arvio-update-srv:
-    container_name: arvio-update-srv
-    image: nginx:stable-alpine
-    restart: unless-stopped
-    expose:
-      - "8080"
-    volumes:
-      - ${ARVIO_RELEASES_DIR:-./private-cloud-updates/releases}:/srv/releases:ro
-      - ./private-cloud-updates/nginx.conf:/etc/nginx/nginx.conf:ro
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost/"]
-      interval: 30s
-      timeout: 10s
-      retries: 3
-      start_period: 40s
-
   arvio-web:
     container_name: arvio-web
     image: localhost/arvio-web
     build:
       context: ./web
       dockerfile: private-cloud.Dockerfile
-      args:
-        ARVIO_PUBLIC_ORIGIN: ${PROTOCOL:-https}://${HOST_NAME:?Set HOST_NAME}
-        NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL: "${NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL:-}"
-        NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL: "${NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL:-}"
     restart: unless-stopped
     init: true
     security_opt:
@@ -138,8 +110,16 @@ services:
       NEXT_PUBLIC_SELF_HOSTED: "true"
       NEXT_PUBLIC_PAYWALL_ENABLED: "false"
       NEXT_TELEMETRY_DISABLED: "1"
-      NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL: ${PROTOCOL:-https}://${HOST_NAME}/portal
-      NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL: ${PROTOCOL:-https}://${HOST_NAME}/api/cloud
+      # Public overrides are optional. The browser uses its own HTTPS origin by default.
+      ARVIO_PUBLIC_ORIGIN: "${ARVIO_PUBLIC_ORIGIN:-}"
+      ARVIO_AUTH_PORTAL_URL: "${ARVIO_AUTH_PORTAL_URL:-}"
+      NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL: "${NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL:-}"
+      ARVIO_PUBLIC_CLOUD_URL: "${ARVIO_PUBLIC_CLOUD_URL:-}"
+      NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL: "${NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL:-}"
+      YOUTUBE_DEFAULT_INVIDIOUS_URL: "${YOUTUBE_DEFAULT_INVIDIOUS_URL:-}"
+      NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL: "${NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL:-}"
+      YOUTUBE_DEFAULT_SPONSORBLOCK_URL: "${YOUTUBE_DEFAULT_SPONSORBLOCK_URL:-}"
+      NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL: "${NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL:-}"
       ARVIO_PRIVATE_CLOUD_ENABLED: "true"
       ARVIO_PRIVATE_CLOUD_URL: http://arvio-cloud:3000
       APP_ANON_KEY: ${APP_ANON_KEY:?Set APP_ANON_KEY}

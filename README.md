@@ -10,7 +10,7 @@ A self-hosted cloud, account portal, web application, and private Android update
 [![Upstream: ARVIO](https://img.shields.io/badge/Upstream-ARVIO-555?logo=github)](https://github.com/ProdigyV21/ARVIO)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-2c8a77)](#quick-start)
 
-**[Get started](#quick-start)** · **[Features](#features)** · **[Configuration](#configuration-reference)** · **[Android releases](#build-and-distribute-the-android-app)** · **[Troubleshooting](#troubleshooting)**
+**[Install packages](distribution/install.md)** · **[Build locally](#quick-start)** · **[Features](#features)** · **[Configuration](#configuration-reference)** · **[Android releases](#build-and-distribute-the-android-app)** · **[Troubleshooting](#troubleshooting)**
 
 </div>
 
@@ -100,7 +100,7 @@ One hostname, independent internal containers:
 
 - A Linux server with Docker Engine + Compose v2, or an equivalent OCI/container environment such as Incus Compose.
 - A public hostname, DNS, a valid HTTPS certificate, and a reverse proxy capable of prefix routing and upstream rewrites.
-- Persistent storage for PostgreSQL, session state, and APK releases.
+- Persistent storage for PostgreSQL, session state, and any private APK releases.
 - Network access to the external metadata and tracker services you choose to use.
 - PostgreSQL 17 is provided by the root Compose file; you can instead connect to your own PostgreSQL server if you adapt the Compose configuration.
 - An OIDC provider (such as Keycloak) **only if you want SSO**.
@@ -146,7 +146,15 @@ ARVIO-Private-Cloud/
 
 `netlify-auth-site` is a **historical directory name**. The Private Cloud API and portal run in your own containers; you do not need a Netlify account to run them.
 
+## Container releases
+
+Maintainers can [release all three containers from GitHub Actions](distribution/releasing.md) after merging a pull request. The default dry run tests the images locally on the runner. Publishing and updating latest are separate selections. Private Android updates remain independent.
+
 ## Quick start
+
+For prebuilt Linux amd64 images, follow the [GHCR installation and upgrade guide](distribution/install.md).
+It covers first install, switching an existing stack, backups and rollback. Maintainers should also follow the [release checklist](distribution/release-checklist.md).
+The steps below build from source.
 
 The steps below use Docker Compose from the repository root. For Incus Compose, translate the Compose/build and network details to your environment; the application settings and URL contract remain the same.
 
@@ -203,9 +211,17 @@ Create your first account through the portal, then turn public registration back
 
 For Keycloak, see [Single sign-on](#single-sign-on-with-keycloak).
 
-### 3. Prepare the release storage and attestation key
+### 3. Optional private Android updates
 
-The current Compose file expects a shared release directory and a **public** Ed25519 attestation key file, even if you will publish APKs later.
+The default stack needs no APK files, release mounts or signing credentials. Skip this step and the /updates proxy route for server-only deployments. See [container verification](distribution/cloud-portal.md).
+
+**Existing installations serving private updates** should add the following line to their Linux Compose .env before recreating services. This keeps the shared release directory, public key mount and update server active. Keep existing keys and files.
+
+```dotenv
+COMPOSE_FILE=compose.yaml:compose.android.yaml
+```
+
+Alternatively, use `docker compose -f compose.yaml -f compose.android.yaml` for every command. New installations enabling uploads can initialize the directory and key once. Ensure the container's node user can write the release directory.
 
 ```bash
 mkdir -p private-cloud-updates/releases/updates
@@ -220,7 +236,7 @@ The update upload workflow also requires your APK's release signing certificate 
 
 ### 4. Configure HTTPS routing
 
-Point `HOST_NAME` to your reverse proxy. Configure the four route families shown in [Architecture](#architecture). Pomerium is one supported choice, not a requirement.
+Point `HOST_NAME` to your reverse proxy. Configure the applicable route families shown in [Architecture](#architecture). Pomerium is one supported choice, not a requirement.
 
 Important rules:
 
@@ -256,6 +272,7 @@ curl -i https://arvio.example.net/
 curl -i https://arvio.example.net/api/selfhost-config
 curl -i https://arvio.example.net/portal/
 curl -i https://arvio.example.net/portal/portal-config.js
+# Only when hosting private Android updates
 curl -i https://arvio.example.net/updates/latest.json
 ```
 
@@ -269,7 +286,7 @@ Use the repository's **[root `.env.example`](.env.example)** as the authoritativ
 
 | Group | Representative variables | Notes |
 | --- | --- | --- |
-| Public URLs | `HOST_NAME`, `PROTOCOL` | `https` for public deployments; browser-visible URL changes require a Web rebuild |
+| Public URLs | `HOST_NAME`, `PROTOCOL` | `https` for public deployments; the private Web image derives its endpoints from the HTTPS browser origin |
 | Database | `POSTGRES_PASSWORD`, `ARVIO_DATABASE_URL`, `ARVIO_DB_POOL_MAX` | Compose maps one DSN to both API variable names |
 | Security | `ARVIO_AUTH_SECRET`, `ARVIO_BLOB_ENCRYPTION_KEY`, `ARVIO_CREDENTIAL_ENCRYPTION_KEY`, `APP_ANON_KEY` | Persist and back up; different formats for different keys |
 | Accounts | `ARVIO_ALLOW_SIGNUP`, `ARVIO_ADMIN_EMAILS` | Avoid public signups when not needed |
@@ -279,7 +296,7 @@ Use the repository's **[root `.env.example`](.env.example)** as the authoritativ
 | Networking | `ALLOW_PRIVATE_PROXY`, `ARVIO_TRUSTED_PROXY_CIDRS` | Enable private LAN proxy access only with a clear need and appropriate controls |
 | Optional email | `RESEND_API_KEY`, `AUTH_EMAIL_FROM` | Mail delivery is optional; manual/admin password reset remains an alternative |
 
-**`.env` vs Android configuration:** Compose reads root `.env` for substitution; it does **not** automatically rewrite values compiled into Android. Android builds use `secrets.properties` or Gradle properties. Similarly, `NEXT_PUBLIC_*` settings in Next.js are typically embedded at **build time**: rebuild the Web image after changing the public hostname.
+**`.env` vs Android configuration:** Compose reads root `.env` for substitution; it does **not** automatically rewrite values compiled into Android. Android builds use `secrets.properties` or Gradle properties. The private Web image reads deployment URLs at runtime. Update the portal, backend origin settings, proxy, and OIDC redirect URIs together when changing hostnames.
 
 ### Single sign-on with Keycloak
 
@@ -396,7 +413,23 @@ Back up the APK signing keystore and its passwords securely. Keep the private at
 
 ## ARVIO Web build and translations
 
-The current `web/private-cloud.Dockerfile` is a multi-stage Next.js standalone build. Its `ARVIO_PUBLIC_ORIGIN` build argument derives public `/portal` and `/api/cloud` URLs. Changing the public hostname therefore requires **rebuilding** the Web image.
+Build `web/private-cloud.Dockerfile` once with the `web/` build context. The private distribution flag is fixed in the image. No hostname, provider defaults or credentials are required as build arguments. Upgrade older installations by rebuilding Web once and moving old build arguments into the Web service environment.
+
+At https://arvio.example.net:8443 the browser uses https://arvio.example.net:8443/portal/ for login and https://arvio.example.net:8443/api/cloud for synchronization. Both endpoints are available before the public configuration script arrives. Only the private build derives them automatically. The standalone local-profile build stays independent. Serve Web over HTTPS and allow only configured hostnames at the proxy.
+
+| Web service runtime setting | Behavior when unset |
+| --- | --- |
+| `ARVIO_PUBLIC_ORIGIN` | Use the current browser origin including any port |
+| `ARVIO_AUTH_PORTAL_URL` | Append `/portal` to the public origin |
+| `ARVIO_PUBLIC_CLOUD_URL` | Append `/api/cloud` to the public origin |
+| `YOUTUBE_DEFAULT_INVIDIOUS_URL` | No Invidious default |
+| `YOUTUBE_DEFAULT_SPONSORBLOCK_URL` | No SponsorBlock default |
+
+Leave the first three blank for the standard reverse proxy layout. The two endpoint overrides accept HTTPS base paths and take precedence over the common origin. Custom hosts must also support the correct redirects and cross-origin policy. YouTube defaults and the common origin accept only HTTPS origins. Never include credentials, query strings or fragments. Invalid overrides are ignored. Existing profile settings, including explicit disables, take precedence.
+
+The public script at `/api/selfhost-config` must reach Next.js without proxy caching. Recreate the Web container with updated environment values and reload the page after changing them. Legacy runtime names `NEXT_PUBLIC_ARVIO_AUTH_PORTAL_URL`, `NEXT_PUBLIC_ARVIO_PRIVATE_CLOUD_URL`, `NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL` and `NEXT_PUBLIC_YOUTUBE_DEFAULT_SPONSORBLOCK_URL` remain fallbacks for empty or missing corresponding values. Clear both names to remove a default.
+
+Keep `ARVIO_PRIVATE_CLOUD_ENABLED=true` and `ARVIO_PRIVATE_CLOUD_URL=http://arvio-cloud:3000` on the Web server for the internal authentication proxy. The internal URL is never used as a public default. Keep the existing host and origin settings on the portal and cloud services.
 
 The builder uses **prebuilt translations**. If you see:
 
@@ -496,6 +529,8 @@ This project is intended for self-hosting, including setups exposed to the inter
 **ARVIO Private Cloud** builds upon [ProdigyV21/ARVIO](https://github.com/ProdigyV21/ARVIO). Credit and thanks belong to the upstream ARVIO contributors for the underlying application.
 
 The project carries the [Apache License 2.0](LICENSE). Dependencies may carry their own licenses; for example, Mediabunny is distributed under **MPL 2.0**. Retain required copyright notices and comply with applicable source-availability obligations when redistributing modified third-party components. Consult the repository's licensing files and the relevant dependency licenses before building distributable images.
+
+See the [fork attribution](NOTICE) and [container licensing inventory](distribution/licensing/README.md) for the pinned upstream revision, changed files, dependency metadata, assets and outstanding distribution checks.
 
 Issues, documentation fixes, and pull requests are welcome. For significant changes, include the affected component, rationale, tests performed, and any migration or backward-compatibility impact. Please keep credentials and private deployment details out of pull requests and bug reports.
 

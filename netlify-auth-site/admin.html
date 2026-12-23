@@ -32,7 +32,7 @@
       <div class="top"><div><h1 style="margin:0">User management</h1><div class="muted" id="adminIdentity"></div></div><button id="logout">Sign out</button></div>
       <div class="grid"><div class="stat"><strong id="totalUsers">—</strong><small>Total accounts</small></div><div class="stat"><strong id="withPassword">—</strong><small>Password enabled</small></div><div class="stat"><strong id="withSync">—</strong><small>Password setup needed</small></div></div>
       <section class="panel"><div class="toolbar"><input id="search" type="search" placeholder="Search users by email" /><button id="refresh">Refresh list</button></div><div class="status" id="listStatus" role="status"></div><div class="table-wrap"><table><thead><tr><th>Email</th><th>Created</th><th>Account</th><th>Keycloak</th><th>Actions</th></tr></thead><tbody id="usersBody"></tbody></table></div></section>
-      <section class="panel detail" id="releasePanel">
+      <section class="panel detail" id="releasePanel" hidden>
         <div class="top"><div><h2 style="margin:0">Private Android releases</h2><div class="muted">Upload a signed APK and its offline-generated release attestation.</div></div><button id="refreshReleases" type="button">Refresh</button></div>
         <div class="notice">Build and sign the APK on your own machine. The admin API never receives your Android signing key or attestation private key. Published APKs use the existing /updates/latest.json feed.</div>
         <div id="releaseCurrent" class="muted">No release information loaded.</div>
@@ -111,13 +111,14 @@
   async function loadReleases() {
     try {
       const data = await request("admin-release");
+      $("releasePanel").hidden = data.configured === false;
       const release = data.latest;
       currentReleaseCode = Number(release?.versionCode || 0);
       $("releaseCurrent").textContent = release
         ? `Current: ${release.versionName} (code ${release.versionCode}) · ${release.apkSizeBytes} bytes · SHA-256 ${release.sha256}`
         : "No private Android release published yet.";
       $("releaseHistory").textContent = `${(data.releases||[]).length} APK(s) in release storage`;
-    } catch(error) {setStatus("releaseStatus",error.message,"error");}
+    } catch(error) {$("releasePanel").hidden = false;setStatus("releaseStatus",error.message,"error");}
   }
   async function loadDevices() {
     setStatus("deviceStatus", "Loading reported devices…");

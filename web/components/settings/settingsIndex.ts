@@ -1,10 +1,11 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Every searchable setting: the section it lives in, the row id it scrolls to
 // (rows render id="st-<id>"), and extra words people might search for.
 import type { SettingScope } from "./ui";
 
 export type SettingsSectionId =
   | "account" | "premium" | "profiles" | "services" | "playback" | "language" | "subtitles" | "ai"
-  | "addons" | "catalogs" | "tv" | "homeserver" | "telegram" | "youtube" | "metadata" | "appearance" | "android" | "browser" | "credits";
+  | "addons" | "catalogs" | "tv" | "homeserver" | "youtube" | "metadata" | "appearance" | "android" | "browser" | "credits";
 
 export interface SettingsIndexEntry {
   section: SettingsSectionId;
@@ -69,7 +70,7 @@ export const SETTINGS_INDEX: SettingsIndexEntry[] = [
 
   { section: "addons", label: "Install an addon", keywords: "stremio manifest url", scope: "all" },
   { section: "addons", label: "Addon order", keywords: "reorder drag priority sort move up down top first catalogs sources", scope: "all" },
-  { section: "addons", label: "Source priority", keywords: "source order integrations providers home server plugins telegram iptv vod search first", scope: "android" },
+  { section: "addons", label: "Source priority", keywords: "source order integrations providers home server plugins iptv vod search first", scope: "android" },
   { section: "addons", label: "Turn a source off", keywords: "disable provider integration skip", scope: "android" },
   { section: "catalogs", label: "Home rows", keywords: "catalogs reorder hide rows drag order move top bottom", scope: "all" },
   { section: "catalogs", label: "Row card style", keywords: "poster wide landscape layout per row", scope: "all" },
@@ -94,8 +95,6 @@ export const SETTINGS_INDEX: SettingsIndexEntry[] = [
   { section: "homeserver", label: "Server order", keywords: "priority reorder drag first", scope: "all" },
   { section: "homeserver", label: "Edit a server", keywords: "change url address token password username credentials test", scope: "all" },
   { section: "homeserver", label: "Libraries", keywords: "home server library collections choose which libraries", scope: "android" },
-  { section: "telegram", label: "Telegram", keywords: "chats channels sign in qr" },
-  { section: "telegram", label: "Only search Telegram when I select it", id: "telegram-on-click", scope: "android" },
   { section: "metadata", label: "TMDB API key", id: "tmdb-key", keywords: "byok", scope: "browser" },
   { section: "metadata", label: "TVDB v4 API key", id: "tvdb-key", keywords: "byok", scope: "browser" },
 

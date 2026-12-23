@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Test-only, typed offline store. Never imported by a production entry point.
 import { createContext, useContext, useState } from "react";
 import type { AppStore } from "../../lib/store";

@@ -1,10 +1,12 @@
 "use client";
+import { browserSelfhostRuntimeConfig } from "../selfhostRuntimeConfig";
 import { useSyncExternalStore } from "react";
 import { normalizeYoutubeOrigin } from "./provider";
 
-// Missing preference inherits the public build-time origin. Empty explicitly disables.
+// Missing preference inherits the public deployment origin. Empty explicitly disables.
 export function defaultYoutubeOrigin(): string {
-  return normalizeYoutubeOrigin(process.env.NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL) ?? "";
+  const runtime = browserSelfhostRuntimeConfig();
+  return normalizeYoutubeOrigin(runtime ? runtime.invidiousOrigin : process.env.NEXT_PUBLIC_YOUTUBE_DEFAULT_INVIDIOUS_URL) ?? "";
 }
 const key = "arvio.web.youtube.invidious-origin.v1";
 const changed = "arvio:youtube-origin-changed";

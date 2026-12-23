@@ -1,0 +1,122 @@
+name: Verify private cloud containers
+
+on:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      checks_only:
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - '.github/workflows/verify-containers.yml'
+      - '.github/workflows/release-containers.yml'
+      - 'netlify-auth-site/**'
+      - 'web/**'
+      - 'distribution/**'
+      - 'scripts/containers/**'
+      - 'scripts/licensing/**'
+      - 'private-cloud-updates/nginx.conf'
+      - 'compose*.yaml'
+      - '.env.example'
+      - 'LICENSE'
+      - 'NOTICE'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-private-cloud-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: '1'
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.3'
+          package-manager-cache: false
+      - name: Verify pinned upstream and attribution
+        run: |
+          git fetch --no-tags --depth=1 https://github.com/ProdigyV21/ARVIO.git refs/tags/v2.6.1
+          test "$(git rev-parse 'FETCH_HEAD^{commit}')" = 2ae6e03c09c5a6072ad8ffa15889f8bd84e8701b
+          node scripts/licensing/inventory.mjs --check
+      - name: Validate both Compose configurations with test values
+        env:
+          POSTGRES_PASSWORD: ci-only
+          ARVIO_DATABASE_URL: postgresql://arvio:ci-only@db/arvio_cloud
+          ARVIO_AUTH_SECRET: ci-only
+          ARVIO_BLOB_ENCRYPTION_KEY: ci-only
+          ARVIO_CREDENTIAL_ENCRYPTION_KEY: ci-only
+          APP_ANON_KEY: ci-only
+          TMDB_API_KEY: ci-only
+          HOST_NAME: arvio.example.org
+        run: |
+          docker compose -f compose.yaml config -q
+          docker compose -f compose.yaml -f compose.android.yaml config -q
+      - name: Test package deployment parity and release safeguards
+        run: python3 -m unittest discover -s scripts/containers -p "test_*.py"
+      - name: Install test dependencies
+        run: |
+          npm ci --prefix web --no-fund --no-audit
+          npm ci --prefix netlify-auth-site --omit=dev --ignore-scripts --no-fund --no-audit
+      - name: Test cloud and portal
+        working-directory: netlify-auth-site
+        run: node --test tests/*.test.js
+      - name: Test web and audit dependency notices
+        working-directory: web
+        run: |
+          node scripts/validate-prebuilt-translations.mjs
+          node scripts/runtime-test.mjs
+          node scripts/collect-licenses.mjs
+          node --test scripts/unraid-dependency-audit.test.mjs
+          export ARVIO_TEST_CHROMIUM
+          ARVIO_TEST_CHROMIUM=$(command -v google-chrome)
+          node -e 'require("playwright").chromium.launch({executablePath:process.env.ARVIO_TEST_CHROMIUM}).then(b=>b.close())'
+          node --test --test-concurrency=3 tests/*.test.cjs
+
+  cloud-portal:
+    if: ${{ !inputs.checks_only }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build cloud and portal
+        run: |
+          docker build -t localhost/arvio-cloud -f netlify-auth-site/private-cloud/Dockerfile netlify-auth-site
+          docker build -t localhost/arvio-portal -f netlify-auth-site/Dockerfile netlify-auth-site
+      - name: Check migrations, health and portal routes
+        run: sh scripts/containers/smoke-cloud-portal.sh
+
+  web:
+    if: ${{ !inputs.checks_only }}
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.3'
+          package-manager-cache: false
+      - name: Export and verify the exact checkout
+        run: |
+          node scripts/containers/web-context.mjs "$RUNNER_TEMP/context"
+          node -e 'const m = require(process.env.RUNNER_TEMP + "/context/web/distribution-artifacts/arvio-source.json"); if (m.sourceCommit !== process.env.GITHUB_SHA) throw Error("Wrong source commit")'
+      - name: Build the distribution image with codecs and sources
+        run: docker build --platform linux/amd64 --progress=plain -t localhost/arvio-web:distribution "$RUNNER_TEMP/context/web"
+      - name: Verify application and distribution files
+        run: sh scripts/containers/smoke-web.sh

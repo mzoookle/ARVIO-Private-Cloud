@@ -1,16 +1,6 @@
-// Registration of the single app service worker (public/tg-stream-sw.js).
-//
-// One worker per scope: the Telegram streaming proxy and the offline app-shell
-// cache share the root-scope worker, so it keeps its historical file name —
-// lib/telegram/stream.ts registers the very same URL, and two different
-// script URLs on one scope would keep replacing each other.
-//
-// Only production builds register it from here: in `next dev` the chunks are
-// unhashed and HMR-driven, and an app-shell cache would only get in the way
-// (Telegram playback still registers it on demand, where the caching rules
-// stay inert for unhashed dev assets).
-
-export const APP_SW_URL = "/tg-stream-sw.js";
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
+// One worker at the root scope handles offline caching and update prompts.
+export const APP_SW_URL = "/app-shell-sw.js";
 
 let registration: ServiceWorkerRegistration | null = null;
 const waitingListeners = new Set<() => void>();

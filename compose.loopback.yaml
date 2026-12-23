@@ -1,0 +1,11 @@
+# Optional for a reverse proxy running directly on this Docker host.
+services:
+  arvio-web:
+    ports:
+      - "127.0.0.1:3000:3000"
+  arvio-cloud:
+    ports:
+      - "127.0.0.1:3001:3000"
+  arvio-portal:
+    ports:
+      - "127.0.0.1:8080:8080"

@@ -1,3 +1,5 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
+import { createHash } from "node:crypto";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,6 +47,32 @@ function walk(directory) {
 }
 
 walk(dependencyRoot);
+
+// Check evidence against the actual npm install before packaging notices.
+const extra = join(webRoot, "distribution-sources/notices");
+const evidence = JSON.parse(readFileSync(join(extra, "evidence.json"), "utf8"));
+const lock = JSON.parse(readFileSync(join(webRoot, "package-lock.json"), "utf8")).packages;
+for (const [key, item] of Object.entries(evidence)) {
+  const pkg = JSON.parse(readFileSync(join(webRoot, key, "package.json"), "utf8"));
+  if (pkg.version !== item.version || lock[key]?.integrity !== item.integrity ||
+      (pkg.license && pkg.license !== item.license)) throw Error("License evidence drift: " + key);
+  if (item.source === "package.json") {
+    const file = join(webRoot, key, item.file);
+    if (pkg.license !== item.license || createHash("sha256").update(readFileSync(file)).digest("hex") !== item.sha256) {
+      throw Error("Installed notice changed: " + key);
+    }
+  } else if (!readFileSync(join(extra, item.file), "utf8").includes("Permission is hereby granted")) {
+    throw Error("Missing supplemental text: " + key);
+  }
+}
+const supplemental = join(output, "supplemental");
+mkdirSync(supplemental, { recursive: true });
+for (const file of ["evidence.json", "buffers.txt", "callsite.txt", "whatwg-node.txt", "additional.txt"]) {
+  copyFileSync(join(extra, file), join(supplemental, file));
+}
+const nativeReadme = join(dependencyRoot, "@img/sharp-libvips-linux-x64/README.md");
+if (existsSync(nativeReadme)) copyFileSync(nativeReadme, join(supplemental, "libvips.md"));
+
 packages.sort((a, b) => a.path.localeCompare(b.path));
 writeFileSync(join(output, "packages.json"), JSON.stringify(packages, null, 2) + "\n");
 writeFileSync(join(output, "README.txt"),

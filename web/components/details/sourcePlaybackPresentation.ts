@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import type { PlaybackPlan } from "@/lib/streamCompatibility";
 import type { StreamSource } from "@/lib/types";
 

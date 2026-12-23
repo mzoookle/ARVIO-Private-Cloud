@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // App store (lib/store.tsx): Sign-in / sign-out and the ARVIO auth portal callback (#access_token=...).
 import { useCallback, useEffect } from "react";
 import { SESSION_KEY, decodeJwtPayload } from "../auth";

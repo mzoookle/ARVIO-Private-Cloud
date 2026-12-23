@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const sharp = require('sharp');

@@ -1,0 +1,117 @@
+name: Release ARVIO containers
+run-name: ${{ inputs.mode }} · ${{ inputs.version }} · ${{ github.ref_name }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Container version, e.g. 2.6.1-private.1 (optional leading v)'
+        required: true
+        type: string
+      mode:
+        description: 'Dry run tests all three images. Publish writes to GHCR.'
+        type: choice
+        options:
+          - dry-run
+          - publish
+        default: dry-run
+        required: true
+      latest:
+        description: 'Also update latest after verifying all version tags (publish only)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: private-cloud-container-release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.validate.outputs.version }}
+    steps:
+      - name: Require the default branch
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: test "$GITHUB_REF" = "refs/heads/$DEFAULT_BRANCH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: validate
+        name: Validate release inputs
+        env:
+          VERSION: ${{ inputs.version }}
+          MODE: ${{ inputs.mode }}
+          LATEST: ${{ inputs.latest }}
+        run: python3 scripts/containers/release.py validate >> "$GITHUB_OUTPUT"
+
+  checks:
+    needs: validate
+    uses: ./.github/workflows/verify-containers.yml
+    with:
+      checks_only: true
+
+  publish:
+    needs: [validate, checks]
+    if: inputs.mode == 'publish' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+      packages: write
+    env: &release-env
+      VERSION: ${{ needs.validate.outputs.version }}
+      MODE: ${{ inputs.mode }}
+      LATEST: ${{ inputs.latest }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps: &release-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '22.23.3'
+          package-manager-cache: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver: docker-container
+          cache-binary: false
+      - name: Install OCI copy tool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends skopeo
+      - name: Check existing tags and recover matching images for a retry
+        if: inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/containers/release.py restore
+      - name: Build OCI images and test their Linux amd64 manifests
+        run: python3 scripts/containers/release.py test
+      - name: Upload release review evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arvio-release/evidence/
+          if-no-files-found: error
+          retention-days: 30
+      - name: Publish verified indexes and verify remote digests
+        if: inputs.mode == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/containers/release.py publish
+
+  dry-run:
+    needs: [validate, checks]
+    if: inputs.mode == 'dry-run' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env: *release-env
+    steps: *release-steps

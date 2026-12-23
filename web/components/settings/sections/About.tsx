@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 import { ExternalLink } from "lucide-react";
 import { useTranslation } from "@/lib/i18n";
@@ -19,7 +20,7 @@ export function AboutSection() {
       <Group>
         <div className="st-group-foot" style={{ borderTop: 0 }}>
           <a className="st-btn" href="https://arvio.tv/credits/" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> {translateUi("Credits & copyright reports")}</a>
-          {process.env.NEXT_PUBLIC_UNRAID_DISTRIBUTION === "true" && (
+          {process.env.NEXT_PUBLIC_ARVIO_SOURCE_BUNDLE === "true" && (
             <a className="st-btn" href="/distribution-sources/index.html" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} /> {translateUi("Source code & licences")}</a>
           )}
         </div>

@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 import "./profiles.css";
 import { useTranslation } from "@/lib/i18n";
@@ -109,7 +110,7 @@ export function ProfileSelectionScreen() {
           {manageMode ? translateUi("Done") : translateUi("Manage Profiles")}
         </button>
 
-        {process.env.NEXT_PUBLIC_UNRAID_DISTRIBUTION === "true" && (
+        {process.env.NEXT_PUBLIC_ARVIO_SOURCE_BUNDLE === "true" && (
           <p><a className="secondary text-button" href="/distribution-sources/index.html" target="_blank" rel="noopener noreferrer">Source code & licences</a></p>
         )}
 

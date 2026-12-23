@@ -1,5 +1,6 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 // Build stamp for the in-app update watcher. iOS home-screen webapps cache the
 // start page HTML aggressively (days) with no service worker to bust it — the
@@ -9,7 +10,6 @@ import { join, resolve } from "node:path";
 // config must never rewrite a public version file during packaging or dev.
 const buildStamp = process.env.ARVIO_BUILD_STAMP || String(Date.now());
 process.env.ARVIO_BUILD_STAMP = buildStamp;
-const telegramEnabled = process.env.NEXT_PUBLIC_TELEGRAM_ENABLED !== "false";
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -17,14 +17,13 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   outputFileTracingRoot: process.cwd(),
+  outputFileTracingExcludes: { "/*": ["./distribution-sources/**/*", "./distribution-artifacts/**/*"] },
   ...(process.env.ARVIO_STANDALONE === "true" ? { output: "standalone" } : {}),
   env: {
     NEXT_PUBLIC_BUILD_STAMP: buildStamp,
     // Deployment mode is fixed at build time, never selected by a visitor.
     NEXT_PUBLIC_SELF_HOSTED: process.env.NEXT_PUBLIC_SELF_HOSTED === "true" ? "true" : "false",
-    // Only the independently built Unraid preview disables this integration.
-    // Missing configuration keeps the hosted application's current behavior.
-    NEXT_PUBLIC_TELEGRAM_ENABLED: telegramEnabled ? "true" : "false",
+    NEXT_PUBLIC_TELEGRAM_ENABLED: "false",
     // APP_ANON_KEY is intentionally a public client key (the same value is
     // bundled in Android). Expose it under Next's browser-visible name so a
     // production deploy cannot silently lose ARVIO Cloud login/sync when the
@@ -47,14 +46,7 @@ const nextConfig = {
     ]
   },
   webpack: (config, { isServer, nextRuntime }) => {
-    if (!telegramEnabled) {
-      config.resolve = config.resolve ?? {};
-      config.resolve.alias = {
-        ...config.resolve.alias,
-        "@/lib/telegram$": resolve(process.cwd(), "lib/telegram-disabled.ts"),
-        telegram: false,
-        "@cryptography/aes": false
-      };
+    if (process.env.ARVIO_DEPENDENCY_AUDIT === "true") {
       config.plugins.push({
         apply(compiler) {
           compiler.hooks.done.tap("UnraidDependencyInventory", stats => {
@@ -68,10 +60,7 @@ const nextConfig = {
         }
       });
     }
-    // GramJS (the browser-side Telegram/MTProto client used by lib/telegram)
-    // imports Node core modules for its Node TCP transport and StoreSession. In
-    // the browser it uses WebSocket + StringSession instead, so stub the Node-only
-    // modules for the client bundle — otherwise webpack fails to resolve fs/net/etc.
+    // Browser bundles have no Node transport.
     if (!isServer) {
       config.resolve = config.resolve ?? {};
       config.resolve.fallback = {

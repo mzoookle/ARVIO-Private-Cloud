@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // App store (lib/store.tsx): Installing, removing and enabling addons, and loading one catalog row.
 import { queueAddons, flushAddonOutbox } from "../addonOutbox";
 import { useCallback } from "react";

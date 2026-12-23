@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { liveTvStalkerPortals } from "./stalkerPortals";
 import type { AppSettings, InstalledAddon } from "./types";
 

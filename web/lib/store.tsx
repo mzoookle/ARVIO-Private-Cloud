@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 import { useMemo, useState } from "react";
 import { clearSignedOutAccountCache } from "./guestBrowsing";
@@ -29,7 +30,7 @@ import type { AppStore, AppView } from "./store/types";
 //   settingsSync.ts  updateSettings and the settings autosave/outbox
 //   profiles.ts      profiles: cloud pull, save, select/create/edit/delete
 //   library.ts       watched state, watchlist and Continue Watching actions
-//   details.ts       openDetails and the source search (addons, VOD, home server, Telegram)
+//   details.ts       openDetails and the source search (addons, VOD, home server)
 //   playback.ts      playStream, next episode, trailers, Live TV and catch-up
 //   addons.ts        install/remove/toggle addons, catalog rows
 //   tracking.ts      Trakt / Simkl / MDBList connections and lists

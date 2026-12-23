@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -183,18 +184,18 @@ test('failure toasts are assertive, everything else polite', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Service worker routing (public/tg-stream-sw.js).
+// Service worker routing (public/app-shell-sw.js).
 
 function serviceWorker() {
   const listeners = {};
   const self = {
-    location: new URL('https://web.arvio.tv/tg-stream-sw.js'),
+    location: new URL('https://web.arvio.tv/app-shell-sw.js'),
     registration: { active: null },
     addEventListener: (name, fn) => { listeners[name] = fn; },
     skipWaiting: () => { self.skipped = (self.skipped || 0) + 1; },
     clients: { claim: async () => {}, get: async () => null, matchAll: async () => [] }
   };
-  const source = fs.readFileSync(path.join(root, 'public/tg-stream-sw.js'), 'utf8');
+  const source = fs.readFileSync(path.join(root, 'public/app-shell-sw.js'), 'utf8');
   const cache = { put: async () => {}, keys: async () => [], delete: async () => {}, add: async () => {} };
   const caches = { match: async () => undefined, open: async () => cache, keys: async () => [], delete: async () => {} };
   vm.runInNewContext(source, { self, URL, Request, Response, Headers, caches, fetch: async () => new Response(''), MessageChannel, setTimeout, clearTimeout });
@@ -214,9 +215,9 @@ test('the service worker caches only the app shell and never API, auth, stream o
     ['https://web.arvio.tv/_next/static/css/0a1b2c3d4e5f6a7b.css'],
     ['https://web.arvio.tv/_next/static/media/569ce4b8f30dc480-s.p.woff2'],
     ['https://web.arvio.tv/manifest.webmanifest'],
-    ['https://web.arvio.tv/tg-stream/abc'] // Telegram proxy keeps working
   ];
   const untouched = [
+    ["https://web.arvio.tv/tg-stream/abc"],
     ['https://web.arvio.tv/api/tmdb/movie/1'],
     ['https://web.arvio.tv/api/cloud-auth/login', { method: 'POST' }],
     ['https://web.arvio.tv/version.json'],

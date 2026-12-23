@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Part of the player overlay (see components/player/PlayerOverlay.tsx).
 import { useEffect, type RefObject, type Dispatch, type SetStateAction } from "react";
 import { playbackFailureKind, classifyMediaError, diagnoseSourceFailure } from "@/lib/playerRecovery";

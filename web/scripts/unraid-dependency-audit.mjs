@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import { createHash } from 'node:crypto';
 import { access, mkdir, readFile, readdir, realpath, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -163,7 +164,7 @@ export async function auditUnraidDependencies(options) {
   const compiledMissing = missingLegal.filter(file => file.path.startsWith('next/dist/compiled/'));
   limitations.push('Builder notices may include development-only packages (including excluded SDK declarations). Those notice/source references are not treated as redistributed runtime code.');
   limitations.push('Preservation of discovered legal files and declared licences is a packaging check, not legal clearance or proof that publishers supplied every required notice. Native/font/source obligations are tracked separately.');
-  return { schemaVersion: 1, passed: issues.length === 0, lockSha256: sha256(lockBytes), scope: 'Telegram-free Unraid built outputs and dependency notice preservation', productionPackages: production.length, excludedProductionPackages: excludedProduction, javaScriptFiles, javaScriptBytes, dependencyLegalFiles: expectedLegal.length, preservedLegalFiles: expectedLegal.length - missingLegal.length, nextCompiledLegalFiles: compiledLegal.length, nextCompiledMissingLegalFiles: compiledMissing, runtimePackages, runtimeVendoredPackages, redistributedNativeAndFontFiles, findings, issues, limitations };
+  return { schemaVersion: 1, passed: issues.length === 0, lockSha256: sha256(lockBytes), scope: 'ARVIO Private Cloud built outputs and dependency notice preservation', productionPackages: production.length, excludedProductionPackages: excludedProduction, javaScriptFiles, javaScriptBytes, dependencyLegalFiles: expectedLegal.length, preservedLegalFiles: expectedLegal.length - missingLegal.length, nextCompiledLegalFiles: compiledLegal.length, nextCompiledMissingLegalFiles: compiledMissing, runtimePackages, runtimeVendoredPackages, redistributedNativeAndFontFiles, findings, issues, limitations };
 }
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const webRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -174,7 +175,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     if (name === '--stats') (parsed.stats ||= []).push(path.resolve(args[++index]));
     else parsed[name === '--stats-directory' ? 'statsDirectory' : name.slice(2)] = path.resolve(args[++index]);
   }
-  const report = await auditUnraidDependencies({ standalone: path.join(webRoot, '.next/standalone'), client: path.join(webRoot, '.next/static'), notices: path.join(webRoot, '.next/third-party-notices'), lock: path.join(webRoot, 'distribution-sources/unraid/package-lock.json'), input: path.join(webRoot, 'node_modules'), ...parsed });
+  const report = await auditUnraidDependencies({ standalone: path.join(webRoot, '.next/standalone'), client: path.join(webRoot, '.next/static'), notices: path.join(webRoot, '.next/third-party-notices'), lock: path.join(webRoot, 'package-lock.json'), input: path.join(webRoot, 'node_modules'), ...parsed });
   const json = JSON.stringify(report, null, 2) + '\n';
   if (parsed.output) {
     for (const directory of [parsed.input || path.join(webRoot, 'node_modules'), parsed.standalone || path.join(webRoot, '.next/standalone'), parsed.client || path.join(webRoot, '.next/static')]) {
@@ -182,7 +183,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     }
     await mkdir(path.dirname(parsed.output), { recursive: true });
     await writeFile(parsed.output, json);
-    console.log(`Unraid dependency audit ${report.passed ? 'passed' : 'FAILED'}: ${report.javaScriptFiles} JS files, ${report.productionPackages} production-lock packages, ${report.preservedLegalFiles}/${report.dependencyLegalFiles} legal files preserved, ${report.issues.length} issues. Report: ${parsed.output}`);
+    console.log(`Private dependency audit ${report.passed ? 'passed' : 'FAILED'}: ${report.javaScriptFiles} JS files, ${report.productionPackages} production-lock packages, ${report.preservedLegalFiles}/${report.dependencyLegalFiles} legal files preserved, ${report.issues.length} issues. Report: ${parsed.output}`);
   } else console.log(json);
   if (!report.passed) process.exitCode = 1;
 }

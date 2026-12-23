@@ -1,6 +1,7 @@
-ARVIO Web — Unraid distribution
+Modified by the ARVIO Private Cloud contributors from upstream ARVIO.
+ARVIO Web — Private Cloud distribution
 
-This Unraid preview omits the Telegram integration and its Telegram/AES runtime
+This distribution omits the Telegram integration and its Telegram/AES runtime
 dependencies. The ARVIO project source remains under its original Apache-2.0
 licence, supplied at ARVIO-LICENSE.txt. This is not a declaration that every
 component of the container has that licence. Source and build materials for

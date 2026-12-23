@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 import { CheckCircle2, ExternalLink, LogOut, RefreshCw, User, UserCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";

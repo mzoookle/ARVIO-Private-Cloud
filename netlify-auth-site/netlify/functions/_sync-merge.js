@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Server-side field merges for the shared account payload.
 //
 // Every client (Android/TV, ARVIO Web) uploads the whole account document. The

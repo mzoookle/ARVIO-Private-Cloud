@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 "use client";
 // Addons and source priority. The addon order decides which addon's catalogs
 // and sources come first; on Android the same order is written into the
@@ -47,7 +48,7 @@ export function AddonsSection() {
 
   const integrationLabel = (type: IntegrationType) => ({
     home_server: translateUi("Home server"), stremio_addons: translateUi("Stremio addons"), plugins: translateUi("Plugins"),
-    telegram: translateUi("Telegram"), iptv_vod: translateUi("IPTV movies and series"),
+    iptv_vod: translateUi("IPTV movies and series"),
   })[type];
   const saveAddons = (next: InstalledAddon[]) => setAddonsState(next).catch((error) => setToast(error instanceof Error ? error.message : "Could not save addons."));
 
