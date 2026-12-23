@@ -7,7 +7,7 @@ export const packageField = 'arvioModificationNotice';
 // Only these fixed-schema dictionaries, phrase lists and manifests use adjacent notices.
 // Unknown formats require a human decision. Do not silently exempt binary or generated files.
 export function policy(path) {
-  if (/^web\/(lib|public)\/i18n\/[\w-]+\.json$/.test(path)) {
+  if (path === 'web/package-lock.json' || /^web\/(lib|public)\/i18n\/[\w-]+\.json$/.test(path)) {
     return { type: 'companion', path: path + '.license', text: [
       notice,
       'File: ' + path,
@@ -16,13 +16,14 @@ export function policy(path) {
       ''
     ].join('\n') };
   }
-  if (path === 'netlify-auth-site/package.json') return { type: 'package', path };
+  if (['netlify-auth-site/package.json', 'web/package.json'].includes(path)) return { type: 'package', path };
   const ext = extname(path);
   let header;
   if (['.js', '.cjs', '.mjs', '.ts', '.tsx', '.css'].includes(ext)) header = '/*! ' + notice + ' */';
   else if (ext === '.html') header = '<!-- ' + notice + ' -->';
   else if (ext === '.md') header = '> ' + notice;
-  else if (path === 'web/.env.example') header = '# ' + notice;
+  else if (path === 'web/distribution-sources/DISTRIBUTION-LICENSE.txt') header = notice;
+  else if (['web/.dockerignore', 'web/.env.example', 'web/.env.selfhost.example', 'web/Dockerfile'].includes(path)) header = '# ' + notice;
   else throw Error('Review modification notice format for ' + path);
   return { type: 'header', path, header };
 }
@@ -32,7 +33,7 @@ export function checkNotice(rule, raw) {
   if (rule.type === 'companion') return source === rule.text;
   if (rule.type === 'package') return JSON.parse(source)[packageField] === notice;
   const lines = source.split('\n', 3);
-  const prologue = lines[0].startsWith('#!') ||
+  const prologue = lines[0].startsWith('#!') || (rule.path === 'web/Dockerfile' && lines[0].startsWith('# syntax=')) ||
     (rule.path.endsWith('.html') && /^<!doctype html>$/i.test(lines[0])) ||
     (rule.path.endsWith('.css') && /^@charset /.test(lines[0]));
   return lines[prologue ? 1 : 0] === rule.header;

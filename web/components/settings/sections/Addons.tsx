@@ -48,7 +48,7 @@ export function AddonsSection() {
 
   const integrationLabel = (type: IntegrationType) => ({
     home_server: translateUi("Home server"), stremio_addons: translateUi("Stremio addons"), plugins: translateUi("Plugins"),
-    telegram: translateUi("Telegram"), iptv_vod: translateUi("IPTV movies and series"),
+    iptv_vod: translateUi("IPTV movies and series"),
   })[type];
   const saveAddons = (next: InstalledAddon[]) => setAddonsState(next).catch((error) => setToast(error instanceof Error ? error.message : "Could not save addons."));
 

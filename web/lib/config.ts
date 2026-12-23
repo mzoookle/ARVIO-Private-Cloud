@@ -9,9 +9,6 @@ const selfHosted = process.env.NEXT_PUBLIC_SELF_HOSTED === "true";
 
 export const config = {
   selfHosted,
-  // Fixed by the browser build. Missing preserves the hosted feature; runtime
-  // credentials cannot re-enable a distribution that intentionally omits it.
-  telegramEnabled: process.env.NEXT_PUBLIC_TELEGRAM_ENABLED !== "false",
   sportsMetadataUrl: process.env.NEXT_PUBLIC_SPORTS_METADATA_URL ?? "",
   supabaseUrl: selfHosted ? "" : process.env.NEXT_PUBLIC_SUPABASE_URL ?? "",
   supabaseAnonKey: selfHosted ? "" : process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "",
@@ -61,7 +58,7 @@ export const config = {
   } as Record<"backdrop" | "poster" | "logo", number[]>
 };
 
-export const TELEGRAM_DISABLED_MESSAGE = "Telegram is not available in this Unraid preview. Choose another source.";
+export const TELEGRAM_DISABLED_MESSAGE = "Telegram is not available in ARVIO Private Cloud. Choose another source.";
 
 function containsTelegramStreamUrl(value: unknown): boolean {
   // Managed download records may contain the resolver's /media?url= wrapper,
@@ -89,7 +86,7 @@ export function isTelegramSource(source: unknown): boolean {
 }
 
 export function isDisabledTelegramSource(source: unknown): boolean {
-  return !config.telegramEnabled && isTelegramSource(source);
+  return isTelegramSource(source);
 }
 
 export function assertTelegramSourceAvailable(source: unknown): void {

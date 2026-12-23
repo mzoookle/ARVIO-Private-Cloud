@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Settings layout editors: ordering helpers, the synced fields they write
 // (channel order, source priority, per-row card style, playlist import
 // switches) and how those fields round-trip through the shared cloud payload.
@@ -109,26 +110,26 @@ const providerList = () => sources.knownProviders({
 });
 
 test('known providers follow Android ids and skip addons without streams', () => {
-  assert.deepEqual(plain(providerList().map((p) => p.id)), ['homeserver:hs1', 'stremio:a', 'stremio:b', 'plugin_repo:repo', 'telegram', 'iptv_playlist:list_1', 'iptv_stalker:portal1']);
+  assert.deepEqual(plain(providerList().map((p) => p.id)), ['homeserver:hs1', 'stremio:a', 'stremio:b', 'plugin_repo:repo', 'iptv_playlist:list_1', 'iptv_stalker:portal1']);
 });
 
 test('without a custom order providers follow the integration order; a custom order lists its ids first', () => {
   const list = providerList();
   assert.deepEqual(plain(sources.effectiveProviderOrder(list, '', 'iptv_vod,stremio_addons').map((p) => p.id)),
-    ['iptv_playlist:list_1', 'iptv_stalker:portal1', 'stremio:a', 'stremio:b', 'homeserver:hs1', 'plugin_repo:repo', 'telegram']);
-  assert.deepEqual(plain(sources.effectiveProviderOrder(list, 'telegram,unknown:x,stremio:b', '').map((p) => p.id).slice(0, 3)), ['telegram', 'stremio:b', 'homeserver:hs1']);
+    ['iptv_playlist:list_1', 'iptv_stalker:portal1', 'stremio:a', 'stremio:b', 'homeserver:hs1', 'plugin_repo:repo']);
+  assert.deepEqual(plain(sources.effectiveProviderOrder(list, 'telegram,unknown:x,stremio:b', '').map((p) => p.id).slice(0, 3)), ['stremio:b', 'homeserver:hs1', 'stremio:a']);
 });
 
 test('reordering addons moves only the Stremio slots of the TV source order', () => {
   const list = providerList();
   const order = sources.providerOrderForAddons(list, 'stremio:a,telegram,homeserver:hs1,stremio:b', '', ['b', 'subs', 'a']);
-  assert.deepEqual(plain(order.split(',')), ['stremio:b', 'telegram', 'homeserver:hs1', 'stremio:a', 'plugin_repo:repo', 'iptv_playlist:list_1', 'iptv_stalker:portal1']);
+  assert.deepEqual(plain(order.split(',')), ['stremio:b', 'homeserver:hs1', 'stremio:a', 'plugin_repo:repo', 'iptv_playlist:list_1', 'iptv_stalker:portal1']);
 });
 
 test('changing the integration order re-sorts a custom order instead of blanking it (Android ignores blanks)', () => {
   assert.equal(sources.resortProviderOrder('', ['iptv_vod']), '');
   assert.equal(sources.resortProviderOrder('stremio:a,iptv_playlist:x,homeserver:h,telegram',
-    ['iptv_vod', 'telegram', 'home_server', 'stremio_addons', 'plugins']), 'iptv_playlist:x,telegram,homeserver:h,stremio:a');
+    ['iptv_vod', 'home_server', 'stremio_addons', 'plugins']), 'iptv_playlist:x,homeserver:h,stremio:a,telegram');
 });
 
 /* ---------- Home rows ---------- */

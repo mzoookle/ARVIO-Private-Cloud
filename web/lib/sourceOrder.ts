@@ -1,6 +1,7 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 // Source priority as the Android app stores it (StreamIntegrationRepository):
-//  - streamIntegrationsMacroOrder: "home_server,stremio_addons,plugins,telegram,iptv_vod"
-//  - streamProvidersCustomOrder:   "homeserver:<id>,stremio:<addonId>,plugin_repo:<id>,telegram,iptv_playlist:<id>,…"
+//  - streamIntegrationsMacroOrder: "home_server,stremio_addons,plugins,iptv_vod"
+//  - streamProvidersCustomOrder:   "homeserver:<id>,stremio:<addonId>,plugin_repo:<id>,iptv_playlist:<id>,…"
 //  - streamMacroEnabledMap / streamProviderEnabledMap: on/off per integration or provider.
 // Android lists the custom-order ids first, in that order, and appends every
 // provider it does not find there. Without a custom order it sorts providers
@@ -8,14 +9,13 @@
 
 import type { HomeServerConfig, InstalledAddon, IptvPlaylistEntry } from "./types";
 
-export type IntegrationType = "home_server" | "stremio_addons" | "plugins" | "telegram" | "iptv_vod";
-export const DEFAULT_INTEGRATION_ORDER: IntegrationType[] = ["home_server", "stremio_addons", "plugins", "telegram", "iptv_vod"];
+export type IntegrationType = "home_server" | "stremio_addons" | "plugins" | "iptv_vod";
+export const DEFAULT_INTEGRATION_ORDER: IntegrationType[] = ["home_server", "stremio_addons", "plugins", "iptv_vod"];
 
 export const INTEGRATION_LABELS: Record<IntegrationType, string> = {
   home_server: "Home server",
   stremio_addons: "Stremio addons",
   plugins: "Plugins",
-  telegram: "Telegram",
   iptv_vod: "IPTV movies and series",
 };
 
@@ -38,7 +38,6 @@ export function providerType(id: string): IntegrationType | null {
   if (id.startsWith("homeserver:")) return "home_server";
   if (id.startsWith("stremio:")) return "stremio_addons";
   if (id.startsWith("plugin_repo:")) return "plugins";
-  if (id === "telegram") return "telegram";
   if (id.startsWith("iptv_playlist:") || id.startsWith("iptv_stalker:")) return "iptv_vod";
   return null;
 }
@@ -71,7 +70,6 @@ export function knownProviders(input: {
   for (const repo of input.pluginRepositories ?? []) {
     if (repo?.id) list.push({ id: `plugin_repo:${repo.id}`, type: "plugins", label: repo.name || repo.id });
   }
-  list.push({ id: "telegram", type: "telegram", label: "Telegram" });
   // Android lists a playlist for VOD unless both movie and series import are off.
   for (const playlist of (input.playlists ?? []).filter((item) => item.importVod !== false || item.importSeries !== false)) {
     list.push({ id: `iptv_playlist:${playlist.id}`, type: "iptv_vod", label: playlist.name || "IPTV playlist" });

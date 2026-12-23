@@ -19,7 +19,7 @@ npm run setup:selfhost
 ```
 
 Edit `.env.local` and set your **TMDB API v3 key** as `TMDB_API_KEY`.
-Trakt, Simkl and Telegram are optional. Then:
+Trakt and Simkl are optional. Then:
 
 ```sh
 npm run check:selfhost
@@ -44,11 +44,11 @@ docker compose --env-file .env.local ps
 ```
 
 Open **http://localhost:3000**. This builds the same webapp as the Node setup
-(from `Dockerfile.selfhost`; `Dockerfile` is the Unraid/CI distribution image, which needs
-CI-only inputs and is not meant for a plain clone),
+(from `Dockerfile.selfhost`; `Dockerfile` builds the Private Cloud distribution from
+an [exported source context](../distribution/web.md)),
 runs as a non-root user, and binds only to loopback by default. Your TMDB key
 and OAuth secrets are runtime variables, not Docker build arguments. Optional
-public tracker/Telegram application credentials and your resolver URL are read
+public tracker application credentials and your resolver URL are read
 at runtime too: the image does not embed the maintainer's credentials. Source
 builds remain supported; a prebuilt image is not required.
 
@@ -73,7 +73,6 @@ on your network or the internet.
 | Trakt | `TRAKT_CLIENT_ID` and `TRAKT_CLIENT_SECRET`, then connect in Settings | Optional |
 | Simkl | `SIMKL_V2_CLIENT_ID`, then connect in Settings; retain V1 ID/secret only for existing V1 connections | Optional; V2 PIN login needs no secret |
 | MDBList | Enter your own key in Settings > Accounts | Optional |
-| Telegram | `NEXT_PUBLIC_TELEGRAM_API_ID` and `NEXT_PUBLIC_TELEGRAM_API_HASH`, then connect your account | Optional |
 | Plex / Emby / Jellyfin | Connect your server in Settings | Optional |
 | Addons / live TV / debrid | Configure your own providers in Settings or their addon configuration | Optional |
 

@@ -22,7 +22,6 @@ import {
   Play,
   Puzzle,
   Search,
-  Send,
   Server,
   Tv,
   User,
@@ -40,7 +39,6 @@ import { SETTINGS_INDEX, type SettingsSectionId } from "./settingsIndex";
 import { AccountSection, PremiumSection, ProfilesSection, ServicesSection } from "./sections/Account";
 import { AiSubtitlesSection, LanguageSection, PlaybackSection, SubtitlesSection } from "./sections/Watching";
 import { AddonsSection, CatalogsSection, HomeServerSection, LiveTvSection, MetadataSection } from "./sections/Sources";
-import { TelegramSection } from "./sections/Telegram";
 import { AndroidTvSection, AppearanceSection, BrowserSection } from "./sections/Devices";
 import { AboutSection } from "./sections/About";
 import { YoutubeInstancesSection } from "./sections/YoutubeInstances";
@@ -59,7 +57,6 @@ const SECTIONS = [
   { id: "catalogs", group: "Sources", label: "Home rows", icon: ListVideo },
   { id: "tv", group: "Sources", label: "Live TV", icon: Tv },
   { id: "homeserver", group: "Sources", label: "Home server", icon: Server },
-  { id: "telegram", group: "Sources", label: "Telegram", icon: Send },
   { id: "youtube", group: "Sources", label: "YouTube", icon: Play },
   { id: "metadata", group: "Sources", label: "Metadata and keys", icon: Database },
   { id: "appearance", group: "Devices", label: "Home and appearance", icon: Palette },
@@ -69,7 +66,7 @@ const SECTIONS = [
 ] as const;
 
 const VISIBLE_SECTIONS = SECTIONS.filter(section =>
-  (config.telegramEnabled || section.id !== "telegram") && (config.paywallEnabled || section.id !== "premium"));
+  (config.paywallEnabled || section.id !== "premium"));
 
 type SectionId = (typeof SECTIONS)[number]["id"];
 const GROUPS = ["Account", "Watching", "Sources", "Devices"] as const;
@@ -327,8 +324,6 @@ function SectionBody({ section, open }: { section: SectionId; open: (id: string,
     case "catalogs": return <CatalogsSection />;
     case "tv": return <LiveTvSection />;
     case "homeserver": return <HomeServerSection />;
-    case "telegram":
-      return config.telegramEnabled ? <TelegramSection /> : null;
     case "youtube": return <YoutubeInstancesSection />;
     case "metadata": return <MetadataSection />;
     case "appearance": return <AppearanceSection />;

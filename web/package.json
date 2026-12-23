@@ -1,4 +1,5 @@
 {
+  "arvioModificationNotice": "Modified by the ARVIO Private Cloud contributors from upstream ARVIO.",
   "name": "arvio-web",
   "version": "0.1.0",
   "private": true,
@@ -48,7 +49,6 @@
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "telegram": "^2.26.22",
     "ts-ebml": "3.0.2",
     "undici": "^8.10.2"
   },

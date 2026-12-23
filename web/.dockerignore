@@ -1,3 +1,4 @@
+# Modified by the ARVIO Private Cloud contributors from upstream ARVIO.
 node_modules
 **/node_modules
 **/rebuild-output
@@ -15,3 +16,9 @@ distribution-artifacts/**
 tests
 docs
 compose.yaml
+
+distribution-sources/aes
+distribution-sources/npm
+scripts/aes-*
+scripts/npm-distribution-*
+public/distribution-sources

@@ -31,6 +31,7 @@ for (const file of ['LICENSE', 'NOTICE']) {
     throw Error('Refresh the cloud and portal license copy of ' + file);
   }
 }
+if (!read(head, 'web/NOTICE').equals(read(head, 'NOTICE'))) throw Error('Refresh web/NOTICE');
 const base = upstream.commit;
 if (!/^[a-f0-9]{40}$/.test(base)) throw Error('Expected a pinned upstream commit');
 try {
@@ -98,7 +99,7 @@ for (const [image, path] of [['arvio-portal','netlify-auth-site/assets'], ['arvi
   }
 }
 report('assets.tsv', ['image','path','bytes','sha256'], assets);
-const files = ['netlify-auth-site/private-cloud/Dockerfile','netlify-auth-site/Dockerfile','web/private-cloud.Dockerfile'];
+const files = ['netlify-auth-site/private-cloud/Dockerfile','netlify-auth-site/Dockerfile','web/private-cloud.Dockerfile', 'web/Dockerfile', 'web/.dockerignore', 'scripts/containers/web-context.mjs'];
 const inputs = [...files, ...paths.flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml', 'compose.android.yaml', 'netlify-auth-site/.dockerignore'];
 report('inputs.tsv', ['path','sha256'], inputs.map(path => [path, sha(read(head, path))]));
 for (const [name, contents] of rows) {

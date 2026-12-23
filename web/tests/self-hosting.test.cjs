@@ -82,19 +82,16 @@ test('official builds do not opt into standalone output or independent mode', ()
   }).default;
   assert.equal(m.env.NEXT_PUBLIC_SELF_HOSTED, 'false');
   assert.equal(m.output, undefined);
-  assert.equal(m.env.NEXT_PUBLIC_TELEGRAM_ENABLED, 'true');
+  assert.equal(m.env.NEXT_PUBLIC_TELEGRAM_ENABLED, 'false');
 });
 
-test('Unraid Telegram disable is baked in and aliases both app and SDK before bundling', () => {
+test('private distribution builds inventory webpack modules without SDK aliases', () => {
   const m = load('next.config.mjs', { 'node:fs': { writeFileSync() {}, mkdirSync() {} } }, {
-    process: { cwd: () => '.', env: { NEXT_PUBLIC_TELEGRAM_ENABLED: 'false' } }
+    process: { cwd: () => '.', env: { ARVIO_DEPENDENCY_AUDIT: 'true', NEXT_PUBLIC_TELEGRAM_ENABLED: 'true' } }
   }).default;
   assert.equal(m.env.NEXT_PUBLIC_TELEGRAM_ENABLED, 'false');
   for (const isServer of [true, false]) {
     const bundled = m.webpack({ plugins: [], resolve: { alias: { existing: 'kept' } } }, { isServer });
-    assert.equal(bundled.resolve.alias.telegram, false);
-    assert.equal(bundled.resolve.alias['@cryptography/aes'], false);
-    assert.ok(bundled.resolve.alias['@/lib/telegram$'].endsWith('lib' + path.sep + 'telegram-disabled.ts'));
     assert.equal(bundled.resolve.alias.existing, 'kept');
     assert.equal(bundled.plugins.length, 1, 'actual webpack module inventory accompanies this build');
   }

@@ -1,11 +1,9 @@
 /*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
-// App store (lib/store.tsx): openDetails and the source search: addon streams plus Xtream VOD, home-server and
-// Telegram sources.
+// App store (lib/store.tsx): openDetails and the source search: addon streams plus Xtream VOD, and home-server sources.
 import { useCallback, useRef } from "react";
 import { getStreamsProgressive } from "../addons";
 import { isAddonNative } from "../addonNative";
 import { isYouTubeItem } from "../youtubeCollection";
-import { config } from "../config";
 import { resolveTmdbId } from "../tmdb";
 import { loadDetails } from "@/components/details/detailsLoaders";
 import { resumeFromContinueWatching } from "../playerResume";
@@ -26,8 +24,7 @@ export function useDetailsSources(store: StoreCore) {
       const extras = prev.filter(
         (source) =>
           source.addonId === "iptv_xtream_vod" ||
-          source.addonId === "home_server" ||
-          source.addonId === "telegram_native"
+          source.addonId === "home_server"
       );
       const seen = new Set(incoming.map((s) => s.url ?? s.source));
       return [...incoming, ...extras.filter((s) => !seen.has(s.url ?? s.source))];
@@ -94,34 +91,6 @@ export function useDetailsSources(store: StoreCore) {
     })();
   }, []);
 
-  // Search the user's connected Telegram account for the opened title and append
-  // any matching video files as sources — parity with the Android app, which
-  // surfaces Telegram media in the same source list as addons.
-  const appendTelegramSources = useCallback((item: MediaItem, season?: number, episode?: number, writeToStore = true) => {
-    if (!config.telegramEnabled) return Promise.resolve([] as StreamSource[]);
-    const generation = sourceGeneration.current;
-    if (item.isHomeServer) return Promise.resolve([] as StreamSource[]);
-    return (async () => {
-      try {
-        const { resolveTelegramSources, isConnected } = await import("@/lib/telegram");
-        if (!isConnected()) return [];
-        const sources = await resolveTelegramSources(item, season, episode, {
-          language: settingsRef.current.language
-        });
-        if (!sources.length || (writeToStore && sourceGeneration.current !== generation)) return [];
-        if (writeToStore) setStreams((prev) => {
-          const seen = new Set(prev.map((s) => s.url ?? s.source));
-          const fresh = sources.filter((s) => !seen.has(s.url ?? s.source));
-          return fresh.length ? [...prev, ...fresh] : prev;
-        });
-        return sources;
-      } catch {
-        // Best-effort; addon/debrid sources are unaffected on failure.
-        return [];
-      }
-    })();
-  }, []);
-
   // The Web store used to run add-ons + IPTV concurrently regardless of
   // streamSearchMode. Strict sequential discovery publishes no partial batch:
   // autoplay cannot choose a fast lower-priority integration while AIOStreams
@@ -160,7 +129,7 @@ export function useDetailsSources(store: StoreCore) {
     // Native add-on and YouTube titles are not alternate IPTV/home-server
     // catalog entries. Only normal TMDB titles can fall back to these sources.
     if (isAddonNative(item) || isYouTubeItem(item)) return [];
-    for (const search of [appendVodSources, appendHomeServerSources, appendTelegramSources]) {
+    for (const search of [appendVodSources, appendHomeServerSources]) {
       if (!stillCurrent()) return [];
       const found = await search(item, season, episode, false);
       if (!stillCurrent()) return [];
@@ -196,7 +165,7 @@ export function useDetailsSources(store: StoreCore) {
       return all.filter(s => { const key = `${s.addonId ?? s.addonName}|${s.url ?? s.source}`; if (seen.has(key)) return false; seen.add(key); return true; });
     };
     const emit = () => { if (current()) publish(combined()); };
-    const supplemental = Promise.allSettled([appendVodSources, appendHomeServerSources, appendTelegramSources].map(async search => {
+    const supplemental = Promise.allSettled([appendVodSources, appendHomeServerSources].map(async search => {
       const rows = await search(item, season, episode, false);
       extras.push(...rows);
       emit();
@@ -299,5 +268,5 @@ export function useDetailsSources(store: StoreCore) {
     setSelectedEpisode(null);
     setStreams([]);
   }, []);
-  return { findSources, mergeStreams, appendVodSources, appendHomeServerSources, appendTelegramSources, continueWatchingRef, openDetails, loadEpisodeStreams, closeDetails };
+  return { findSources, mergeStreams, appendVodSources, appendHomeServerSources, continueWatchingRef, openDetails, loadEpisodeStreams, closeDetails };
 }

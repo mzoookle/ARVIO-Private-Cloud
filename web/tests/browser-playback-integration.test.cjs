@@ -688,14 +688,6 @@ test('disabled build rejects saved Telegram selections before preparation or ext
   }
 });
 
-test('default build still prepares an existing Telegram selection', async () => {
-  const inputs = [];
-  const h = storeHarness(async stream => { inputs.push(stream); return stream; });
-  h.play({ addonId: 'telegram_native', url: '/tg-stream/hosted-id' });
-  await flush();
-  assert.equal(inputs.length, 1);
-  assert.equal(h.state.active.url, '/tg-stream/hosted-id');
-});
 
 function sessionEffect(stream, report, update = () => {}) {
   const video = new EventTarget();

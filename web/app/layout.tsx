@@ -1,3 +1,4 @@
+/*! Modified by the ARVIO Private Cloud contributors from upstream ARVIO. */
 import type { Metadata, Viewport } from "next";
 import Script from "next/script";
 import { UpdateWatcher } from "@/components/shell/UpdateWatcher";
@@ -64,7 +65,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             focus rings and touch hover guards never flash in late. The class
             attribute is not React-managed, hence suppressHydrationWarning. */}
         <script dangerouslySetInnerHTML={{ __html: DEVICE_CLASS_SCRIPT }} />
-        {process.env.NEXT_PUBLIC_UNRAID_DISTRIBUTION === "true" && (
+        {process.env.NEXT_PUBLIC_ARVIO_SOURCE_BUNDLE === "true" && (
           <link rel="license" href="/distribution-sources/index.html" />
         )}
         {process.env.NEXT_PUBLIC_SELF_HOSTED === "true" && (

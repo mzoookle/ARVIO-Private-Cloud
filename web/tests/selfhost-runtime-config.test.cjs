@@ -34,7 +34,6 @@ test('runtime bootstrap exposes only allowlisted public fields, never server/acc
   vm.runInNewContext(text, { window });
   assert.deepEqual(JSON.parse(JSON.stringify(window.__ARVIO_SELFHOST_CONFIG__)), {
     traktClientId: env.TRAKT_CLIENT_ID, simklClientId: env.SIMKL_CLIENT_ID, simklV2ClientId: env.SIMKL_V2_CLIENT_ID,
-    telegramApiId: env.TELEGRAM_API_ID, telegramApiHash: env.TELEGRAM_API_HASH,
     authPortalUrl: '', publicCloudUrl: '', invidiousOrigin: '', sponsorBlockOrigin: '',
     resolverUrl: 'https://resolver.example/api'
   });
@@ -46,11 +45,11 @@ test('runtime bootstrap exposes only allowlisted public fields, never server/acc
 });
 
 test('Telegram-free image withholds even valid runtime Telegram credentials', async () => {
-  const text = await route({ ...env, NEXT_PUBLIC_TELEGRAM_ENABLED: 'false' }).GET().text();
+  const text = await route({ ...env, NEXT_PUBLIC_TELEGRAM_ENABLED: 'true' }).GET().text();
   const window = {};
   vm.runInNewContext(text, { window });
-  assert.equal(window.__ARVIO_SELFHOST_CONFIG__.telegramApiId, '');
-  assert.equal(window.__ARVIO_SELFHOST_CONFIG__.telegramApiHash, '');
+  assert.equal(window.__ARVIO_SELFHOST_CONFIG__.telegramApiId, undefined);
+  assert.equal(window.__ARVIO_SELFHOST_CONFIG__.telegramApiHash, undefined);
   assert.equal(window.__ARVIO_SELFHOST_CONFIG__.traktClientId, env.TRAKT_CLIENT_ID);
   assert.equal(text.includes(env.TELEGRAM_API_HASH), false);
 });
@@ -95,8 +94,8 @@ test('malformed runtime public IDs, Telegram pairs and unsafe resolver URLs rema
     { telegramApiId: '00123', telegramApiHash: 'a'.repeat(32) }, { telegramApiId: '123', telegramApiHash: '<private-account-token>' }
   ]) {
     const result = m.normalizeSelfhostRuntimeConfig(pair);
-    assert.equal(result.telegramApiId, '');
-    assert.equal(result.telegramApiHash, '');
+    assert.equal(result.telegramApiId, undefined);
+    assert.equal(result.telegramApiHash, undefined);
   }
   for (const url of ['javascript:alert(1)', 'http://evil.example', 'https://user:secret@example.com',
     'https://example.com/?token=private', 'https://example.com/#private', ' https://example.com', 'a'.repeat(2049)]) {
@@ -115,13 +114,8 @@ test('self-host browser consumes runtime values; blank runtime settings override
   assert.equal(config.config.resolverUrl, 'https://resolver.example/api');
   assert.equal(config.config.netlifyBackendUrl, '');
   assert.equal(config.config.paywallEnabled, false);
-  const telegram = load('lib/telegram/config.ts', {}, globals);
-  assert.equal(telegram.getTelegramCredentials().apiId, 123456);
-  assert.equal(telegram.getTelegramCredentials().apiHash, env.TELEGRAM_API_HASH);
-  assert.equal(telegram.isTelegramConfigured(), true);
   globals.window.__ARVIO_SELFHOST_CONFIG__ = runtimeModule().serverSelfhostRuntimeConfig({});
   assert.equal(load('lib/config.ts', {}, globals).hasTraktConfig(), false);
-  assert.equal(load('lib/telegram/config.ts', {}, globals).isTelegramConfigured(), false);
 });
 
 test('hosted browser ignores visitor/global runtime config; unavailable bootstrap falls back safely', () => {
@@ -130,7 +124,6 @@ test('hosted browser ignores visitor/global runtime config; unavailable bootstra
   const config = load('lib/config.ts', {}, globals);
   assert.equal(config.config.selfHosted, false);
   assert.equal(config.config.traktClientId, 'hosted-public-id');
-  assert.equal(load('lib/telegram/config.ts', {}, globals).isTelegramConfigured(), false);
   const independent = load('lib/config.ts', {}, { process: { env: { NEXT_PUBLIC_SELF_HOSTED: 'true', NEXT_PUBLIC_TRAKT_CLIENT_ID: 'stale-built-id' } }, window: {} });
   assert.equal(independent.config.netlifyBackendUrl, '');
   assert.equal(independent.hasTraktConfig(), false);
@@ -144,25 +137,19 @@ test('already evaluated client modules consume a delayed bootstrap without remou
     NEXT_PUBLIC_TELEGRAM_API_ID: '999', NEXT_PUBLIC_TELEGRAM_API_HASH: 'b'.repeat(32) } }, window };
   // These SAME module instances exist before the script's network response.
   const config = load('lib/config.ts', {}, globals);
-  const telegram = load('lib/telegram/config.ts', {}, globals);
   assert.equal(config.hasTraktConfig(), false);
   assert.equal(config.hasSimklConfig(), false);
   assert.equal(config.config.resolverUrl, '');
-  assert.equal(telegram.isTelegramConfigured(), false);
-  assert.deepEqual(JSON.parse(JSON.stringify(telegram.getTelegramCredentials())), { apiId: 0, apiHash: '' });
   window.__ARVIO_SELFHOST_CONFIG__ = runtimeModule().serverSelfhostRuntimeConfig(env);
   assert.equal(config.hasTraktConfig(), true);
   assert.equal(config.hasSimklConfig(), true);
   assert.equal(config.config.traktClientId, env.TRAKT_CLIENT_ID);
   assert.equal(config.config.simklClientId, env.SIMKL_CLIENT_ID);
   assert.equal(config.config.resolverUrl, 'https://resolver.example/api');
-  assert.equal(telegram.isTelegramConfigured(), true);
-  assert.deepEqual(JSON.parse(JSON.stringify(telegram.getTelegramCredentials())), { apiId: 123456, apiHash: env.TELEGRAM_API_HASH });
   // Removing/invalidating bootstrap cannot reveal previously baked credentials.
   delete window.__ARVIO_SELFHOST_CONFIG__;
   assert.equal(config.hasTraktConfig(), false);
   assert.equal(config.hasSimklConfig(), false);
-  assert.equal(telegram.isTelegramConfigured(), false);
 });
 
 test('generic Docker builds never accept public credentials as build arguments and bootstrap precedes hydration', () => {

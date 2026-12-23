@@ -2,6 +2,7 @@ image	path	bytes	sha256
 arvio-portal	netlify-auth-site/assets/arvio-icon-512.png	43122	182e706397f2acad16675f306314fb336e01b5fd49360c1c6123e5c677dc5f3c
 arvio-portal	netlify-auth-site/assets/arvio-mark.png	173728	0c3c9e8fdd81cd319775296756eac9db8bcacbbc05cbc386fa7f8dad6e3f1db7
 arvio-portal	netlify-auth-site/assets/arvio-wordmark.png	82013	feef0bcfa7e86b20233aff7836a122af0e48ccbcf8ea8dd4fcef629dd64f30ba
+arvio-web	web/public/app-shell-sw.js	7655	89784a5c1c058ce4d2fc1d7bd836c51588cd9c6ab4da84033a37c6ac9e250619
 arvio-web	web/public/apple-touch-icon-precomposed.png	9016	f4e256f42db84c3adc11fe2bc676078108e509f9acbe6917501ee9276c56d7a2
 arvio-web	web/public/apple-touch-icon-v3.png	11139	fdb953aac9a474acbdc91664a0537b16e57376e4483e68110e46e756d8b5925e
 arvio-web	web/public/apple-touch-icon.png	11139	fdb953aac9a474acbdc91664a0537b16e57376e4483e68110e46e756d8b5925e
@@ -252,7 +253,6 @@ arvio-web	web/public/premium/homeserver.png	272398	ad6b85a54713e07fb741c827a616d
 arvio-web	web/public/premium/library.png	287999	d126072a0917b04b5f45fbc23eb3df8da05d5173f3d13c639d3be72483cb6ee8
 arvio-web	web/public/premium/sports.png	306782	f44baf865a8446b83624517849f1fbb4bd416228c353d2831beefeb95680a742
 arvio-web	web/public/premium/tv.png	193617	adfcf6fbd69ee95098f76a029944b74b09a50d5a2c5a0ffde4269a6b4245c755
-arvio-web	web/public/tg-stream-sw.js	10256	466bdac22e6e7548954fdae1ae41852d3a4c4a3dcc23a59789ca421b9bfeaee0
 arvio-web	web/public/tmdb-logo.svg	2065	8e7b30f73a4020692ccca9c88bafe5dcb6f8a62a4c6bc55cd9ba82bb2cd95f6c
 arvio-web	web/public/vlc-setup.bat	6207	91690e565b57136c3a3cdd901e8d295ccb76876b649a14f3693c3c52b0c22c21
 arvio-web	web/public/vlc-setup.sh	2274	72fa961cd360e69e0f74af4b322a75e8f267fc267c38fd8ab57ed82b1eb26a4c

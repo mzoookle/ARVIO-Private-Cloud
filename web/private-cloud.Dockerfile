@@ -31,6 +31,7 @@ ENV NODE_ENV=production \
 COPY --from=builder --chown=node:node /app/.next/standalone ./
 COPY --from=builder --chown=node:node /app/.next/static ./.next/static
 COPY --from=builder --chown=node:node /app/public ./public
+COPY --from=builder /app/NOTICE ./licenses/NOTICE
 COPY --from=builder --chown=node:node /app/LICENSE ./licenses/ARVIO-LICENSE
 RUN mkdir -p /app/.data/simkl-sessions /app/.data/wetrakr-sessions \
     && chown -R node:node /app/.data \

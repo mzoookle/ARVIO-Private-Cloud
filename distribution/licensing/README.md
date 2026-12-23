@@ -15,9 +15,9 @@ ARVIO Private Cloud is an independent fork. See the [fork NOTICE](../../NOTICE) 
 | Directory | Added | Modified | Deleted | Main changes |
 | --- | ---: | ---: | ---: | --- |
 | netlify-auth-site | 48 | 8 | 29 | PostgreSQL storage, encrypted sync, account and OIDC handlers, administrative portal and provider coordination |
-| web | 153 | 152 | 1 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
+| web | 156 | 173 | 13 | Private cloud routing, tracker sessions, Directfin, Invidious, SponsorBlock, parental controls and translations |
 
-[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 160 modified files include 84 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
+[Changes](changes.tsv) compares both complete directories, including tests and build inputs, directly against the upstream tree. A, M and D mean added, modified and deleted. Renames appear as deletion and addition. Review added files for copied material too. The 181 modified files include 86 JSON files. The added-file counts include 83 companion notices introduced in Phase 2.
 
 ## Modification notices
 
@@ -25,9 +25,9 @@ The check compares the pinned upstream commit to the chosen Git tree in both ser
 
 | Format | Files | Treatment |
 | --- | ---: | --- |
-| Code, styles, HTML, Markdown and environment example | 76 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
-| Cloud package.json | 1 | Top-level arvioModificationNotice field |
-| Translation JSON | 83 | A path-specific .license file beside each modified JSON file, including the manifest and phrase list |
+| Code, styles, HTML, documentation, Docker and environment files | 95 | Leading notice in the file's syntax. Keep any shebang, HTML doctype or CSS charset first. |
+| Cloud and web package.json | 2 | Top-level arvioModificationNotice field |
+| Translation JSON and web lockfile | 84 | A path-specific .license file beside each modified JSON file, including the manifest and phrase list alongside the web package lock |
 
 Check [the rules](../../scripts/licensing/modifications.mjs) for exact templates. Preserve original attribution. New modified formats fail until reviewed. For a changed translation file, copy an adjacent companion and update its File line to the repository-relative JSON path. Keep companions with their data during regeneration and packaging. Review orphaned notices after upstream syncs.
 
@@ -39,17 +39,17 @@ The [REUSE companion convention](https://reuse.software/spec-3.3/) informs the n
 | --- | --- | --- | --- |
 | arvio-cloud | netlify-auth-site · [private-cloud/Dockerfile](../../netlify-auth-site/private-cloud/Dockerfile) | node:22-alpine, production npm install, Netlify functions and private-cloud directory | Includes LICENSE, NOTICE and npm reports. Review missing and vendored notices, Node and Alpine |
 | arvio-portal | netlify-auth-site · [Dockerfile](../../netlify-auth-site/Dockerfile) | nginx:stable-alpine, HTML, assets, Discord callback files, nginx config and entrypoint | Includes LICENSE and NOTICE. Review artwork, scripts, nginx and Alpine |
-| arvio-web | web · [private-cloud.Dockerfile](../../web/private-cloud.Dockerfile) | node:22.23.3-bookworm-slim, Next standalone server, static bundles and public files | Keeps /app/licenses/ARVIO-LICENSE. Add fork notice, dependency notices and applicable source and rebuild materials |
+| arvio-web | [exported web context](../web.md) · [Dockerfile](../../web/Dockerfile) | Pinned Node 22.23.3 on Debian amd64, Next standalone, rebuilt codecs, source bundle | Inspect final notices, assets, runtime sources and codec relinking materials |
 
-The root LICENSE and NOTICE are outside both build contexts. The checker verifies copies under netlify-auth-site/licenses for both [server images](../cloud-portal.md). Web still needs its own NOTICE. Pin and inspect each final base by platform and digest. Include the applicable texts in the final filesystem and make browser-delivered notices accessible to users. Keep independent licenses for operating system components.
+The checker verifies LICENSE and NOTICE in the cloud, portal and web contexts. Refresh the copies under netlify-auth-site/licenses and web after changes. Root Compose uses the local web recipe without redistribution materials.
 
 ## Evidence and gaps
 
 - [Tree IDs](trees.tsv) cover both directories. [Input hashes](inputs.tsv) identify the recipes, manifests, locks and Compose file reviewed. [Assets](assets.tsv) records SHA-256 and byte counts for three portal images and 198 original web/public assets and 56 companion notices. Review the ARVIO marks, third-party logos, avatars, badges, scripts and metadata for provenance. Compare generated public assets and browser bundles separately after building.
-- [npm inventory](npm.tsv) includes each non-dev lock path once per image, including optional binaries for multiple platforms. The cloud lock has 72 such entries and the web lock has 224. Portal has no npm install. These are candidates. Bundling, build-time dependencies, platform selection and Next.js tracing can all change what ships. Collect actual notices, transitive and vendored code and the final package inventory in each built image.
-- NOASSERTION means missing license metadata in this lockfile. It says nothing about permission. The cloud gap is callsite 1.0.0. Web has 69 gaps including the direct dependencies qrcode 1.5.4 and telegram 2.26.22. Check exact-version archives, license files and source provenance for retained components. Confirm attribution for caniuse-lite if distributed.
-- Review Mediabunny and its three codec packages (1.55.7, MPL-2.0 in the lock), embedded FFmpeg builds and native Sharp/libvips. Inspect actual binaries, configuration, license versions and applicable source, relinking and notice requirements. Upstream's [distribution recipe](../../web/Dockerfile), [license collector](../../web/scripts/collect-licenses.mjs), [runtime plan](../../web/distribution-sources/runtime/README.md) and [distribution statement](../../web/distribution-sources/DISTRIBUTION-LICENSE.txt) describe a separate Unraid build. Its evidence cannot establish what the private build ships.
-- The distribution plan removes Telegram permanently from the server/web distribution. Current sources still include the SDK and public/tg-stream-sw.js. Remove the implementation, dependency and service worker in the implementation phase. Regenerate locks and verify the browser output and runtime for residual Telegram code and dependencies such as @cryptography/aes. Keep evidence for components still used elsewhere.
+- [npm inventory](npm.tsv) includes each non-dev lock path once per image, including optional binaries for multiple platforms. The cloud lock has 72 such entries and the web lock has 180. Portal has no npm install. These are candidates. Bundling, build-time dependencies, platform selection and Next.js tracing can all change what ships. Collect actual notices, transitive and vendored code and the final package inventory in each built image.
+- NOASSERTION means missing license metadata in this lockfile. It says nothing about permission. The cloud gap is callsite 1.0.0. Web has 28 gaps including qrcode 1.5.4. Check exact-version archives, license files and source provenance for retained components. Confirm attribution for caniuse-lite if distributed.
+- Review Mediabunny and its three codec packages (1.55.7, MPL-2.0 in the lock), embedded FFmpeg builds and native Sharp/libvips. Inspect actual binaries, configuration, license versions and applicable source, relinking and notice requirements. The distribution build reuses upstream codec and runtime source checks. Review the [packaging steps](../web.md) against the actual built image.
+- The web lock excludes Telegram and its AES dependency. Keep the build output audit and inspect the source archive after each fork sync.
 - The private web image derives public portal and cloud URLs from the browser origin and uses the existing self-host runtime configuration for public defaults. Keep credentials, deployment configuration and private keys out of source archives and image layers.
 
 ## Reproduce the inventory
