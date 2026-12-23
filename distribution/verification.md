@@ -2,6 +2,8 @@
 
 [Verify private cloud containers](../.github/workflows/verify-containers.yml) runs on relevant pull requests and supports manual dispatch once present on the default branch. It requests read access to repository contents. All images stay on disposable runners. It uses test configuration without registry login, deployment credentials, Android artifacts, host networking or publishing steps.
 
+The [manual release workflow](releasing.md) also calls the checks job. It skips the two verification image jobs and builds the release images once with their SBOMs and provenance.
+
 1. The checks job fetches the upstream v2.6.1 tag, confirms its commit, verifies the inventory and checks both Compose configurations. It installs test dependencies and runs the cloud, portal and web suites including the browser navigation tests.
 2. The cloud-portal job builds both images. The cloud build loads every private route with its production dependencies. Smoke tests use temporary PostgreSQL and an isolated Docker network.
 3. The web job exports the checked-out commit in a fresh workspace, builds the full Linux amd64 distribution and verifies the running image, source hashes and supplemental notices.

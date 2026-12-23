@@ -146,6 +146,10 @@ ARVIO-Private-Cloud/
 
 `netlify-auth-site` is a **historical directory name**. The Private Cloud API and portal run in your own containers; you do not need a Netlify account to run them.
 
+## Container releases
+
+Maintainers can [release all three containers from GitHub Actions](distribution/releasing.md) after merging a pull request. The default dry run tests the images locally on the runner. Publishing and updating latest are separate selections. Private Android updates remain independent.
+
 ## Quick start
 
 The steps below use Docker Compose from the repository root. For Incus Compose, translate the Compose/build and network details to your environment; the application settings and URL contract remain the same.

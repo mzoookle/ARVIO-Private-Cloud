@@ -2,9 +2,15 @@ name: Verify private cloud containers
 
 on:
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      checks_only:
+        type: boolean
+        default: false
   pull_request:
     paths:
       - '.github/workflows/verify-containers.yml'
+      - '.github/workflows/release-containers.yml'
       - 'netlify-auth-site/**'
       - 'web/**'
       - 'distribution/**'
@@ -19,7 +25,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: verify-private-cloud-${{ github.ref }}
+  group: verify-private-cloud-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -55,6 +61,8 @@ jobs:
         run: |
           docker compose -f compose.yaml config -q
           docker compose -f compose.yaml -f compose.android.yaml config -q
+      - name: Test release safeguards
+        run: python3 -m unittest discover -s scripts/containers -p "test_*.py"
       - name: Install test dependencies
         run: |
           npm ci --prefix web --no-fund --no-audit
@@ -75,6 +83,7 @@ jobs:
           node --test --test-concurrency=3 tests/*.test.cjs
 
   cloud-portal:
+    if: ${{ !inputs.checks_only }}
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -90,6 +99,7 @@ jobs:
         run: sh scripts/containers/smoke-cloud-portal.sh
 
   web:
+    if: ${{ !inputs.checks_only }}
     needs: checks
     runs-on: ubuntu-24.04
     timeout-minutes: 120
