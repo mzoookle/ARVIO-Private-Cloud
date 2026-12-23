@@ -61,12 +61,25 @@ def inspect_layout(root, labels):
         if (annotations.get("vnd.docker.reference.type") != "attestation-manifest" or
                 annotations.get("vnd.docker.reference.digest") != image["digest"]):
             raise ValueError("Unexpected manifest or unbound attestation")
-        for layer in read_blob(root, item)["layers"]:
+        attestation = read_blob(root, item)
+        # Newer BuildKit also writes an OCI artifact subject descriptor.
+        if "subject" in attestation and attestation["subject"].get("digest") != image["digest"]:
+            raise ValueError("OCI attestation manifest subject mismatch")
+        for layer in attestation["layers"]:
             if layer["mediaType"] != "application/vnd.in-toto+json":
                 raise ValueError("Unexpected attestation layer")
             statement = read_blob(root, layer)
-            if not any(s["digest"].get("sha256") == image["digest"][7:] for s in statement["subject"]):
-                raise ValueError("Attestation subject mismatch")
+            subjects = statement.get("subject") or []
+            digests = [s.get("digest", {}).get("sha256") for s in subjects]
+            if image["digest"][7:] not in digests:
+                # Include digests and predicate type, but never dump the attestation.
+                observed = ["sha256:" + d for d in digests
+                            if isinstance(d, str) and re.fullmatch("[0-9a-f]{64}", d)]
+                raise ValueError(
+                    f"Attestation subject mismatch for {labels['title']} "
+                    f"({statement.get('predicateType')!r}): expected {image['digest']}; "
+                    f"found {', '.join(observed) or 'no SHA-256 subjects'}"
+                )
             if not statement.get("predicate"):
                 raise ValueError("Empty attestation")
             predicates.add(statement["predicateType"])
@@ -145,10 +158,14 @@ class Release:
             recipe = context / ("private-cloud/Dockerfile" if name == "arvio-cloud" else "Dockerfile")
         labels = [arg for key, value in self.labels(name).items()
                   for arg in ("--label", PREFIX + key + "=" + value)]
+        # BuildKit derives in-toto subjects from the export image name. An
+        # unnamed OCI layout can have attestations with no image digest subject.
+        # This is local export metadata; it does not push or log in to GHCR.
+        output = f"type=oci,tar=false,name={self.ref(name, self.version)},dest={self.root / name}"
         run("docker", "buildx", "build", "--platform", "linux/amd64", "--progress=plain",
             "--provenance=mode=min", "--sbom=true", *labels,
             "--annotation", "index:" + PREFIX + "source=" + self.source,
-            "--output", f"type=oci,tar=false,dest={self.root / name}", "-f", recipe, context)
+            "--output", output, "-f", recipe, context)
 
     def test(self):
         (self.root / "tested.json").unlink(missing_ok=True)
