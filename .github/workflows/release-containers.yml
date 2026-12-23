@@ -93,6 +93,13 @@ jobs:
         run: python3 scripts/containers/release.py restore
       - name: Build OCI images and test their Linux amd64 manifests
         run: python3 scripts/containers/release.py test
+      - name: Upload release review evidence
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: release-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/arvio-release/evidence/
+          if-no-files-found: error
+          retention-days: 30
       - name: Publish verified indexes and verify remote digests
         if: inputs.mode == 'publish'
         env:

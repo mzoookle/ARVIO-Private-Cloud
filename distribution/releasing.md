@@ -2,6 +2,8 @@
 
 Use this after merging to the default branch. The [release workflow](../.github/workflows/release-containers.yml) runs only on manual dispatch. Pull requests run [verification](verification.md). Merging a PR or pushing a Git tag never publishes an image.
 
+Complete the [first release checklist](release-checklist.md) before distributing the packages to users.
+
 ## First run
 
 1. Merge the workflow and scripts into the default branch. In GitHub, open **Actions → Release ARVIO containers → Run workflow**. Select the default branch (main).
@@ -28,7 +30,7 @@ After publishing, share the [package installation guide](install.md), the full w
 
 The publish job requests contents read and packages write. It authenticates to GHCR with the job's built-in GitHub token. The other jobs request contents read only. If an existing package denies access, check its **Manage Actions access** settings and grant this repository write access. Do not put registry passwords, deployment secrets or production .env files into the build context.
 
-The workflow runs the Phase 6 source checks, then prepares the exact checkout for web. Each OCI index contains a Linux amd64 image, BuildKit SPDX SBOM and minimum-mode SLSA provenance. These are build metadata, without a separate cryptographic signing step. The release code checks attestation subjects, image labels and index digests. The smoke tests run against the local runnable manifests. Uploads preserve the complete indexes, with no rebuild between tests and publication.
+The workflow runs the Phase 6 source checks, then prepares the exact checkout for web. Each OCI index contains a Linux amd64 image, BuildKit SPDX SBOM and minimum-mode SLSA provenance. These are build metadata, without a separate cryptographic signing step. The release code checks attestation subjects, image labels and index digests. The smoke tests run against the local runnable manifests. The packaged Compose rehearsal starts a fresh stack, restores a database backup and checks session volume persistence. A downloadable release-evidence artifact contains SBOM/provenance statements, non-secret image configuration metadata, application notices and OS package inventories for the tested images. Uploads preserve the complete indexes, with no rebuild between tests and publication.
 
 ## Retry and rollback
 

@@ -1,6 +1,6 @@
 # Container licensing inventory
 
-This is a source review of the three server builds at [921e83d](https://github.com/mzoookle/ARVIO-Private-Cloud/commit/921e83dce4a7d8250c4c2958ecb07ed471aa8e68). Public image distribution still needs review of the built artifacts. Android, APKs, the Android toolchain, the hosted marketing site and external PostgreSQL and update services are outside this inventory.
+This is a source review of the three server builds at [921e83d](https://github.com/mzoookle/ARVIO-Private-Cloud/commit/921e83dce4a7d8250c4c2958ecb07ed471aa8e68). Public image distribution still needs review of the built artifacts. The [release checklist](../release-checklist.md) describes how to collect and review the final image evidence, including unresolved base-image source and artwork obligations. Android, APKs, the Android toolchain, the hosted marketing site and external PostgreSQL and update services are outside this inventory.
 
 ## Upstream attribution
 

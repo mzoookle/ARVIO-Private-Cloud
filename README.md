@@ -153,7 +153,7 @@ Maintainers can [release all three containers from GitHub Actions](distribution/
 ## Quick start
 
 For prebuilt Linux amd64 images, follow the [GHCR installation and upgrade guide](distribution/install.md).
-It covers first install, switching an existing stack, backups and rollback.
+It covers first install, switching an existing stack, backups and rollback. Maintainers should also follow the [release checklist](distribution/release-checklist.md).
 The steps below build from source.
 
 The steps below use Docker Compose from the repository root. For Incus Compose, translate the Compose/build and network details to your environment; the application settings and URL contract remain the same.

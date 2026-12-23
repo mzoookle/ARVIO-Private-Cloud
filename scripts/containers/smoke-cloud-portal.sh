@@ -31,7 +31,7 @@ wait_healthy "$prefix-db"
 docker run -d --name "$prefix-cloud" --network "$network" \
   -e ARVIO_DATABASE_URL="postgresql://postgres:$password@$prefix-db:5432/postgres" \
   -e ARVIO_AUTH_SECRET="$(key)" -e ARVIO_BLOB_ENCRYPTION_KEY="$(key)" \
-  -e ARVIO_CREDENTIAL_ENCRYPTION_KEY="$(key)" -e APP_ANON_KEY="$anon" \
+  -e ARVIO_CREDENTIAL_ENCRYPTION_KEY="$(openssl rand -base64 32)" -e APP_ANON_KEY="$anon" \
   -e ARVIO_WEB_ORIGIN=https://arvio.example.org -e SITE_URL=https://arvio.example.org/portal \
   "${1:-localhost/arvio-cloud}" >/dev/null
 docker run -d --name "$prefix-portal" --network "$network" \

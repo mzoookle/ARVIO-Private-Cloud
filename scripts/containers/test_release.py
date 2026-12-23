@@ -8,7 +8,7 @@ from unittest.mock import patch
 import release as r
 
 
-def fixture(root, labels, predicates=("https://spdx.dev/Document", "https://slsa.dev/provenance/v1")):
+def fixture(root, labels, predicates=("https://spdx.dev/Document", "https://slsa.dev/provenance/v1"), env=()):
     blobs = root / "blobs/sha256"
     blobs.mkdir(parents=True, exist_ok=True)
 
@@ -19,7 +19,7 @@ def fixture(root, labels, predicates=("https://spdx.dev/Document", "https://slsa
         return dict(mediaType=media, size=len(raw), digest=value)
 
     def manifest(layers, labels, os_name, arch):
-        config = blob(dict(os=os_name, architecture=arch, config=dict(Labels=labels),
+        config = blob(dict(os=os_name, architecture=arch, config=dict(Labels=labels, Env=list(env), User="node"),
                            rootfs=dict(type="layers", diff_ids=[l["digest"] for l in layers])),
                       "application/vnd.oci.image.config.v1+json")
         media = "application/vnd.oci.image.manifest.v1+json"
@@ -147,6 +147,28 @@ class ReleaseTests(unittest.TestCase):
                 self.job.test()
         self.assertFalse(approval.exists())
         self.assertFalse(self.writes)
+
+    def test_evidence_contains_bound_metadata(self):
+        self.job.write_evidence(self.tested)
+        directory = self.job.root / "evidence"
+        self.assertEqual(json.loads((directory / "release.json").read_text())["indexes"], self.tested)
+        for name in r.IMAGES:
+            self.assertEqual(len(list(directory.glob(name + "-*.json"))), 3)
+            self.assertEqual(json.loads((directory / (name + "-config.json")).read_text())["user"], "node")
+
+    def test_evidence_rejects_sensitive_config_without_printing_value(self):
+        name = r.IMAGES[0]
+        fixture(self.job.root / name, self.job.labels(name),
+                env=["ARVIO_AUTH_SECRET=do-not-log"])
+        with self.assertRaisesRegex(ValueError, "^Sensitive image environment names: ARVIO_AUTH_SECRET$"):
+            self.job.write_evidence(self.tested)
+
+    def test_compose_failure_blocks_publication(self):
+        approval = self.job.root / "tested.json"
+        with patch.object(r, "run", side_effect=[None] * 5 + [RuntimeError("compose")]):
+            with self.assertRaisesRegex(RuntimeError, "compose"):
+                self.job.test()
+        self.assertFalse(approval.exists())
 
     def test_branch_guard(self):
         with patch.dict(os.environ, GITHUB_REF="refs/heads/topic", VERSION=self.job.version, MODE="publish",

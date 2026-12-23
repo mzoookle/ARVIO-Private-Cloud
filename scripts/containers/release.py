@@ -162,8 +162,61 @@ class Release:
         run("sh", "scripts/containers/smoke-cloud-portal.sh", "localhost/arvio-cloud:candidate",
             "localhost/arvio-portal:candidate")
         run("sh", "scripts/containers/smoke-web.sh", "localhost/arvio-web:candidate")
+        run("python3", "scripts/containers/smoke-compose.py",
+            *["localhost/" + name + ":candidate" for name in IMAGES])
+        self.write_evidence(tested)
+        self.collect_notices()
         (self.root / "tested.json").write_text(json.dumps(tested))
         self.summary("Smoke tests passed", tested, ())
+
+    def write_evidence(self, tested):
+        directory = self.root / "evidence"
+        directory.mkdir(exist_ok=True)
+        (directory / "release.json").write_text(json.dumps({
+            "version": self.version, "commit": self.sha, "indexes": tested
+        }, indent=2))
+        for name in IMAGES:
+            root = self.root / name
+            entries = json.loads((root / "index.json").read_bytes())["manifests"]
+            manifests = read_blob(root, entries[0])["manifests"]
+            for item in manifests:
+                manifest = read_blob(root, item)
+                if (
+                    item.get("platform", {}).get("os") == "linux" and
+                    item.get("platform", {}).get("architecture") == "amd64"
+                ):
+                    config = read_blob(root, manifest["config"])["config"]
+                    keys = [entry.split("=", 1)[0] for entry in config.get("Env", [])]
+                    forbidden = [key for key in keys if re.search(
+                        r"SECRET|PASSWORD|(?:API|ANON|ENCRYPTION)_KEY|DATABASE_URL|TOKEN", key, re.I)]
+                    if forbidden:
+                        raise ValueError("Sensitive image environment names: " + ", ".join(forbidden))
+                    (directory / (name + "-config.json")).write_text(json.dumps({
+                        "envNames": keys, "user": config.get("User"),
+                        "labels": config["Labels"], "manifestDigest": item["digest"]
+                    }, indent=2))
+                    continue
+                for layer in manifest["layers"]:
+                    statement = read_blob(root, layer)
+                    # Digest in filename preserves every statement if the exporter emits several.
+                    (directory / (name + "-" + layer["digest"][7:] + ".json")).write_text(
+                        json.dumps(statement, indent=2))
+
+    def collect_notices(self):
+        directory = self.root / "evidence"
+        for name in IMAGES:
+            image = "localhost/" + name + ":candidate"
+            with (directory / (name + "-notices.tar.gz")).open("wb") as output:
+                run("docker", "run", "--rm", "--network", "none", "--entrypoint", "tar",
+                    image, "-czf", "-", "-C", "/app", "licenses", stdout=output)
+            with (directory / (name + "-os-packages.txt")).open("wb") as output:
+                run("docker", "run", "--rm", "--network", "none", "--entrypoint", "sh",
+                    image, "-ec", "if command -v apk >/dev/null; then apk info -vv; "
+                    "else dpkg-query -W; fi", stdout=output)
+        with (directory / "arvio-web-distribution-files.json").open("wb") as output:
+            run("docker", "run", "--rm", "--network", "none", "--entrypoint", "cat",
+                "localhost/arvio-web:candidate", "/app/public/distribution-sources/files.json",
+                stdout=output)
 
     def publish(self):
         tested = json.loads((self.root / "tested.json").read_bytes())
