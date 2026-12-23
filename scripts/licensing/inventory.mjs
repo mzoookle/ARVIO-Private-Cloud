@@ -125,7 +125,8 @@ report('assets.tsv', ['image','path','bytes','sha256'], assets);
 const files = ['netlify-auth-site/private-cloud/Dockerfile','netlify-auth-site/Dockerfile','web/private-cloud.Dockerfile', 'web/Dockerfile', 'web/.dockerignore', 'scripts/containers/web-context.mjs'];
 const noticeFiles = split(text('ls-tree', '-rz', '--name-only', head, '--', evidenceDir));
 const inputs = [...files, ...noticeFiles, 'web/scripts/collect-licenses.mjs', 'netlify-auth-site/scripts/cloud-notices.mjs',
-  'netlify-auth-site/private-cloud/check-routes.js', ...[...paths, cloudDir].flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml', 'compose.android.yaml', 'netlify-auth-site/.dockerignore'];
+  'netlify-auth-site/private-cloud/check-routes.js', ...[...paths, cloudDir].flatMap(d => [d + '/package.json', d + '/package-lock.json']), 'compose.yaml', 'compose.android.yaml',
+  'compose.ghcr.yaml', 'compose.loopback.yaml', '.env.example', 'netlify-auth-site/.dockerignore'];
 report('inputs.tsv', ['path','sha256'], inputs.map(path => [path, sha(read(head, path))]));
 for (const [name, contents] of rows) {
   if (mode === '--write') writeFileSync(dir + name, contents);

@@ -22,6 +22,8 @@ Each image also gets `sha-<full commit SHA>`. The owner comes from the workflow 
 
 The web image includes its selected source archive and notices. Inspect the source inputs before making the package public. Check visibility and repository access for **each** package in GitHub Packages. This workflow never changes visibility or deploys to a server.
 
+After publishing, share the [package installation guide](install.md), the full workflow commit SHA and the common version tag with operators. Confirm all three packages are accessible to the intended users first.
+
 ## Permissions and checks
 
 The publish job requests contents read and packages write. It authenticates to GHCR with the job's built-in GitHub token. The other jobs request contents read only. If an existing package denies access, check its **Manage Actions access** settings and grant this repository write access. Do not put registry passwords, deployment secrets or production .env files into the build context.

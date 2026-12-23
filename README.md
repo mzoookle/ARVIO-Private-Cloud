@@ -10,7 +10,7 @@ A self-hosted cloud, account portal, web application, and private Android update
 [![Upstream: ARVIO](https://img.shields.io/badge/Upstream-ARVIO-555?logo=github)](https://github.com/ProdigyV21/ARVIO)
 [![Self-hosted](https://img.shields.io/badge/Deployment-Self--hosted-2c8a77)](#quick-start)
 
-**[Get started](#quick-start)** · **[Features](#features)** · **[Configuration](#configuration-reference)** · **[Android releases](#build-and-distribute-the-android-app)** · **[Troubleshooting](#troubleshooting)**
+**[Install packages](distribution/install.md)** · **[Build locally](#quick-start)** · **[Features](#features)** · **[Configuration](#configuration-reference)** · **[Android releases](#build-and-distribute-the-android-app)** · **[Troubleshooting](#troubleshooting)**
 
 </div>
 
@@ -151,6 +151,10 @@ ARVIO-Private-Cloud/
 Maintainers can [release all three containers from GitHub Actions](distribution/releasing.md) after merging a pull request. The default dry run tests the images locally on the runner. Publishing and updating latest are separate selections. Private Android updates remain independent.
 
 ## Quick start
+
+For prebuilt Linux amd64 images, follow the [GHCR installation and upgrade guide](distribution/install.md).
+It covers first install, switching an existing stack, backups and rollback.
+The steps below build from source.
 
 The steps below use Docker Compose from the repository root. For Incus Compose, translate the Compose/build and network details to your environment; the application settings and URL contract remain the same.
 

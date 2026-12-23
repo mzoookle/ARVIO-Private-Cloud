@@ -14,6 +14,7 @@ For local patch review, stage the patch and run the following from the repositor
 
 ```sh
 node scripts/licensing/inventory.mjs --check --staged
+python3 -m unittest discover -s scripts/containers -p "test_*.py"
 docker build -t localhost/arvio-cloud -f netlify-auth-site/private-cloud/Dockerfile netlify-auth-site
 docker build -t localhost/arvio-portal -f netlify-auth-site/Dockerfile netlify-auth-site
 sh scripts/containers/smoke-cloud-portal.sh

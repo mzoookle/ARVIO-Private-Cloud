@@ -18,6 +18,7 @@ on:
       - 'scripts/licensing/**'
       - 'private-cloud-updates/nginx.conf'
       - 'compose*.yaml'
+      - '.env.example'
       - 'LICENSE'
       - 'NOTICE'
 
@@ -61,7 +62,7 @@ jobs:
         run: |
           docker compose -f compose.yaml config -q
           docker compose -f compose.yaml -f compose.android.yaml config -q
-      - name: Test release safeguards
+      - name: Test package deployment parity and release safeguards
         run: python3 -m unittest discover -s scripts/containers -p "test_*.py"
       - name: Install test dependencies
         run: |
