@@ -8,7 +8,8 @@ from unittest.mock import patch
 import release as r
 
 
-def fixture(root, labels, predicates=("https://spdx.dev/Document", "https://slsa.dev/provenance/v1"), env=()):
+def fixture(root, labels, predicates=("https://spdx.dev/Document", "https://slsa.dev/provenance/v1"),
+            env=(), subject="matching", artifact_subject=None):
     blobs = root / "blobs/sha256"
     blobs.mkdir(parents=True, exist_ok=True)
 
@@ -30,12 +31,21 @@ def fixture(root, labels, predicates=("https://spdx.dev/Document", "https://slsa
     image = manifest([], {"org.opencontainers.image." + k: v for k, v in labels.items()}, "linux", "amd64")
     layers = []
     for predicate in predicates:
-        layer = blob(dict(subject=[dict(name="test", digest=dict(sha256=image["digest"][7:]))],
+        subjects = [] if subject is None else [
+            dict(name="pkg:docker/ghcr.io/example/arvio-cloud@2.6.1-private.1?platform=linux%2Famd64",
+                 digest=dict(sha256=image["digest"][7:] if subject == "matching" else subject))]
+        layer = blob(dict(subject=subjects,
                           predicateType=predicate, predicate={"test": True}),
                      "application/vnd.in-toto+json")
         layer["annotations"] = {"in-toto.io/predicate-type": predicate}
         layers.append(layer)
     evidence = manifest(layers, {}, "unknown", "unknown")
+    if artifact_subject is not None:
+        manifest_data = r.read_blob(root, evidence)
+        manifest_data["artifactType"] = "application/vnd.docker.attestation.manifest.v1+json"
+        manifest_data["subject"] = dict(image, digest=image["digest"] if artifact_subject == "matching"
+                                        else artifact_subject)
+        evidence = dict(blob(manifest_data), platform=dict(os="unknown", architecture="unknown"))
     evidence["annotations"] = {"vnd.docker.reference.type": "attestation-manifest",
                                "vnd.docker.reference.digest": image["digest"]}
     index = blob(dict(schemaVersion=2, mediaType=r.INDEX, manifests=[image, evidence]), r.INDEX)
@@ -67,6 +77,42 @@ class ReleaseTests(unittest.TestCase):
             mock = patch.object(r, key, func)
             mock.start()
             self.addCleanup(mock.stop)
+
+    def test_build_names_local_oci_exports(self):
+        for name in r.IMAGES:
+            with self.subTest(image=name), patch.object(r, "run") as run:
+                if name == "arvio-web":
+                    artifacts = self.job.root / "context/web/distribution-artifacts"
+                    artifacts.mkdir(parents=True)
+                    (artifacts / "arvio-source.json").write_text(json.dumps({"sourceCommit": self.job.sha}))
+                self.job.build(name)
+                args = run.call_args.args
+                self.assertEqual(args[args.index("--output") + 1],
+                                 f"type=oci,tar=false,name={self.job.ref(name, self.job.version)},"
+                                 f"dest={self.job.root / name}")
+                self.assertIn("--sbom=true", args)
+                self.assertIn("--provenance=mode=min", args)
+                self.assertNotIn("--push", args)
+
+    def test_subjectless_attestation_is_rejected(self):
+        name = r.IMAGES[0]
+        fixture(self.job.root / name, self.job.labels(name), subject=None)
+        with self.assertRaisesRegex(ValueError, "arvio-cloud.*no SHA-256 subjects"):
+            self.job.check(name)
+
+    def test_wrong_attestation_digest_is_rejected(self):
+        name = r.IMAGES[0]
+        fixture(self.job.root / name, self.job.labels(name), subject="0" * 64)
+        with self.assertRaisesRegex(ValueError, "Attestation subject mismatch.*sha256:" + "0" * 64):
+            self.job.check(name)
+
+    def test_oci_artifact_subject(self):
+        name = r.IMAGES[0]
+        correct = fixture(self.job.root / name, self.job.labels(name), artifact_subject="matching")
+        self.assertEqual(self.job.check(name), correct)
+        fixture(self.job.root / name, self.job.labels(name), artifact_subject="sha256:" + "0" * 64)
+        with self.assertRaisesRegex(ValueError, "OCI attestation manifest subject mismatch"):
+            self.job.check(name)
 
     def test_inputs(self):
         self.assertEqual(r.validate("v2.6.1-private.1", "dry-run", "false"), self.job.version)
